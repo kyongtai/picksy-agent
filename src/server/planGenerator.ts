@@ -137,7 +137,6 @@ CRITICAL FACT RULES:
 
   const attemptErrors: string[] = [];
   for (const model of FREE_MODEL_FALLBACKS) {
-    try {
       const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: {
@@ -211,9 +210,6 @@ CRITICAL FACT RULES:
       }
 
       return { status: 200, body: { plan, model: actualModel } };
-    } catch (error) {
-      attemptErrors.push(`${model}: ${error instanceof Error ? error.message : "request failed"}`);
-    }
   }
 
   return {
