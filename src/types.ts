@@ -67,7 +67,7 @@ export function hardFilterIssues(product: Pick<ProductCandidate, "asin" | "url" 
   try { host = new URL(product.url).hostname.toLowerCase(); } catch { /* missing or invalid URL */ }
   if (!(host === "amazon.com" || host.endsWith(".amazon.com"))) issues.push("A valid Amazon.com listing URL is required");
   for (const key of Object.keys(verificationLabels) as (keyof Verification)[]) {
-    if (!product.verification[key]) issues.push(verificationLabels[key]);
+    if (!product.verification?.[key]) issues.push(verificationLabels[key]);
   }
   return issues;
 }
