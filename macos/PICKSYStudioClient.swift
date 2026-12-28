@@ -130,7 +130,7 @@ struct ClientView: View {
                 }
                 Spacer()
                 Label(controller.status, systemImage: controller.isRunning ? "checkmark.circle.fill" : "stop.circle")
-                    .foregroundStyle(controller.isRunning ? .green : .secondary)
+                    .foregroundColor(controller.isRunning ? .green : .secondary)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(.quaternary, in: Capsule())
             }
