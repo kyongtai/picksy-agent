@@ -42,7 +42,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
   }
   const title = safeText(data.title, "PICKSY Short", 120);
   const product = safeText(data.productName, "Product", 100);
-  const scenes = data.scenes.map((scene, index) => ({
+  const scenes = data.scenes.map(scene => ({
     visual: safeText(scene?.visual, "Product scene", 400),
     narration: safeText(scene?.narration, "", 700),
     onScreen: safeText(scene?.onScreen, product, 100)
@@ -67,15 +67,17 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
     for (let i = 0; i < 5; i++) {
       inputs.push("-f", "lavfi", "-i", `color=c=${backgrounds[i]}:s=1080x1920:r=30:d=6`);
       const labelFile = join(work, `label-${i}.txt`);
+      const titleFile = join(work, "title.txt");
       const visualFile = join(work, `visual-${i}.txt`);
       const narrationFile = join(work, `narration-${i}.txt`);
       await Promise.all([
         writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8"),
+        writeFile(titleFile, wrap(title, 30), "utf8"),
         writeFile(visualFile, wrap(scenes[i].visual, 36), "utf8"),
         writeFile(narrationFile, wrap(scenes[i].narration, 38), "utf8")
       ]);
       filters.push(
-        `[${i}:v]drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=66:line_spacing=16:x=(w-text_w)/2:y=560:box=1:boxcolor=0x101114@0.28:boxborderw=34,` +
+        `[${i}:v]drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=66:line_spacing=16:x=(w-text_w)/2:y=560:box=1:boxcolor=0x101114@0.28:boxborderw=34,` +
         `drawtext=fontfile=${fontPath}:textfile=${visualFile}:fontcolor=white:fontsize=38:line_spacing=14:x=(w-text_w)/2:y=850:box=1:boxcolor=0x101114@0.45:boxborderw=28,` +
         `drawtext=fontfile=${fontPath}:textfile=${narrationFile}:fontcolor=0xE3E5E8:fontsize=30:line_spacing=12:x=(w-text_w)/2:y=1320:box=1:boxcolor=0x101114@0.72:boxborderw=24[v${i}]`
       );
