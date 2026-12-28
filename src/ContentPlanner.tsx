@@ -8,6 +8,28 @@ type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
 
+async function createProductReferenceImage(file: File): Promise<string> {
+  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read the product reference image.")); };
+    image.src = url;
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 1344;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Could not prepare the product reference image.");
+  context.fillStyle = "#eeeeee";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  const scale = Math.min(680 / source.width, 1040 / source.height);
+  const width = Math.round(source.width * scale);
+  const height = Math.round(source.height * scale);
+  context.drawImage(source, Math.round((canvas.width - width) / 2), Math.round((canvas.height - height) / 2), width, height);
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
+
 function starterPlan(product: ProductCandidate): Plan {
   const name = product.name.trim() || "[Product name]";
   return {
@@ -136,7 +158,7 @@ export default function ContentPlanner({ products }: Props) {
     }
   };
   const generateSceneImages = async () => {
-    if (!product || !plan || !saved || generatingImages || plan.scenes.length !== 5) return;
+    if (!product || !plan || !saved || !productImage || generatingImages || plan.scenes.length !== 5) return;
     setGeneratingImages(true);
     setImageGenerationError("");
     setImageGenerationProgress(0);
@@ -144,13 +166,14 @@ export default function ContentPlanner({ products }: Props) {
     setSceneImages([null, null, null, null, null]);
     setVideoUrl("");
     try {
+      const productReference = await createProductReferenceImage(productImage);
       const generated: Array<string | null> = [null, null, null, null, null];
       for (let i = 0; i < 5; i++) {
         setImageGenerationScene(i + 1);
         const response = await fetch("/api/generate-scene-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] })
+          body: JSON.stringify({ productName: product.name, category: product.category, productImage: productReference, sceneNumber: i + 1, scene: plan.scenes[i] })
         });
         const responseText = await response.text();
         let data: { image?: string; error?: string; detail?: string };
@@ -253,17 +276,17 @@ export default function ContentPlanner({ products }: Props) {
     <section className="planner-panel render-panel">
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
       <div className="product-image-upload">
-        <div><b>Scene images · AI generation</b><p>Generate five separate images from the five storyboard visual directions. This runs locally through Draw Things on your Mac; open the app and enable its HTTP API server on port 7860 first. Generated images are temporary and are not saved to the product record.</p></div>
-        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
-        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is generating the current scene image. This may take a little while; keep this page open.</p></div>}
+        <div><b>01 · Product reference image (required)</b><p>Upload a product photo you have permission to use. Each Draw Things request will use this image as its img2img reference so the product's shape and appearance stay closer to the real item. Amazon listing images are not automatically cleared for video use.</p></div>
+        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload permitted product reference image" onChange={e => { const file = e.target.files?.[0] ?? null; if (file && file.size > 8 * 1024 * 1024) { setRenderError("Image must be 8 MB or smaller."); e.target.value = ""; return; } setRenderError(""); setProductImage(file); setProductImageUrl(file ? URL.createObjectURL(file) : ""); setSceneImages([null, null, null, null, null]); setImageGenerationProgress(0); setVideoUrl(""); }} />
+        {productImageUrl && <div className="product-image-preview"><img src={productImageUrl} alt="Selected product reference" /><button className="secondary" type="button" onClick={() => { setProductImage(null); setProductImageUrl(""); setSceneImages([null, null, null, null, null]); setImageGenerationProgress(0); setVideoUrl(""); }}>Remove image</button></div>}
+      </div>
+      <div className="product-image-upload">
+        <div><b>02 · Generate five scene images</b><p>Draw Things uses image-to-image with the uploaded product reference and each storyboard scene description. Keep Draw Things open with its HTTP API server enabled on port 7860. Images remain temporary and are not saved to the product record.</p></div>
+        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || !productImage || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
+        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is generating the current scene using the product reference. Keep this page open.</p></div>}
         {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
         {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
         {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
-      </div>
-      <div className="product-image-upload">
-        <div><b>Optional licensed product photo</b><p>Use only a photo you have permission to include. It fills any scene without a generated image and is not saved to the product record.</p></div>
-        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload permitted product image" onChange={e => { const file = e.target.files?.[0] ?? null; if (file && file.size > 8 * 1024 * 1024) { setRenderError("Image must be 8 MB or smaller."); e.target.value = ""; return; } setRenderError(""); setProductImage(file); setProductImageUrl(file ? URL.createObjectURL(file) : ""); setVideoUrl(""); }} />
-        {productImageUrl && <div className="product-image-preview"><img src={productImageUrl} alt="Selected product" /><button className="secondary" type="button" onClick={() => { setProductImage(null); setProductImageUrl(""); setVideoUrl(""); }}>Remove image</button></div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
       {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft with separate scene images, slow zoom, scene fades and captions. Generated scene images take priority; a permitted product photo fills any missing scene. Voice audio is not included yet.</p>}
