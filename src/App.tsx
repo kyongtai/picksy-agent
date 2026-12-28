@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Check, ChevronDown, CircleHelp, Clapperboard, ExternalLink, Filter, LayoutDashboard, Plus, Search, Settings2, Sparkles, Target, Trash2, TrendingUp, X } from "lucide-react";
 import { ProductCandidate, Verification, emptyVerification, hardFilterIssues, scoreLabel, totalScore, verificationLabels } from "./types";
+import ContentPlanner from "./ContentPlanner";
 
 const initial: ProductCandidate[] = [
   {
@@ -114,7 +115,7 @@ export default function App() {
           <div className="footnote">Scores are decision support, not sales predictions. Verify listing facts, product assets and affiliate eligibility before production.</div>
         </>}
 
-        {view === "Production" && <EmptyState icon={<Clapperboard/>} title="Content production" text="Once a product is verified and shortlisted, PICKSY will turn it into an English Shorts script, scene plan, voiceover and vertical video preview." tag="COMING IN PHASE 2"/>}
+        {view === "Production" && <ContentPlanner products={products}/>}
         {view === "Analytics" && <EmptyState icon={<TrendingUp/>} title="Performance intelligence" text="YouTube retention, engagement and affiliate outcomes will be tracked separately. The agent will use reliable samples to improve future product and creative choices." tag="CONNECT AFTER PUBLISHING"/>}
         {view === "Settings" && <EmptyState icon={<Settings2/>} title="Workspace settings" text="Local data is stored in this browser for this prototype. Secure credentials, schedules and media retention controls will be added with the desktop runtime." tag="LOCAL PROTOTYPE"/>}
       </div>
