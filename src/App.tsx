@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Check, ChevronDown, CircleHelp, Clapperboard, ExternalLink, Filter, LayoutDashboard, Plus, Search, Settings2, Sparkles, Target, Trash2, TrendingUp, X } from "lucide-react";
-import { ProductCandidate, scoreLabel, totalScore } from "./types";
+import { ProductCandidate, Verification, emptyVerification, hardFilterIssues, scoreLabel, totalScore, verificationLabels } from "./types";
 
 const initial: ProductCandidate[] = [
   {
@@ -54,7 +54,7 @@ export default function App() {
   const addProduct = (e: React.FormEvent) => {
     e.preventDefault();
     const p: ProductCandidate = {
-      id: crypto.randomUUID(), ...draft, scores: { ...scores }, status: "Candidate", createdAt: new Date().toISOString()
+      id: crypto.randomUUID(), ...draft, scores: { ...scores }, verification: { ...emptyVerification }, status: "Candidate", createdAt: new Date().toISOString()
     };
     persist([p, ...products]);
     setShowAdd(false);
@@ -130,7 +130,7 @@ export default function App() {
       <div className="modal-foot"><span>Weighted score <b>{Math.round(totalScore(scores))}/100</b></span><button className="primary" type="submit"><Plus size={16}/> Save candidate</button></div>
     </form></div>}
 
-    {selectedProduct && <div className="drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><aside className="drawer"><div className="drawer-head"><div><div className="eyebrow">PRODUCT DETAIL</div><h2>{selectedProduct.name}</h2></div><button className="icon-button" onClick={()=>setSelected(null)}><X size={18}/></button></div><div className="score-card"><span>PRODUCT SCORE</span><strong>{Math.round(totalScore(selectedProduct.scores))}<small>/100</small></strong><em>{scoreLabel(totalScore(selectedProduct.scores))} candidate</em></div><div className="detail-list"><Detail label="ASIN" value={selectedProduct.asin || "Not provided"}/><Detail label="Category" value={selectedProduct.category}/><Detail label="Status" value={selectedProduct.status}/><Detail label="Listing" value={selectedProduct.url || "Not provided"}/></div><div className="detail-notes"><b>Research notes</b><p>{selectedProduct.notes || "No research notes yet."}</p></div><div className="drawer-actions">{selectedProduct.url && <a className="secondary" href={selectedProduct.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/> Open listing</a>}{selectedProduct.status !== "Shortlisted" && <button className="primary" onClick={()=>{updateStatus(selectedProduct.id,"Shortlisted");setSelected(null)}}><Check size={16}/> Shortlist</button>}<button className="danger" onClick={()=>{persist(products.filter(p=>p.id!==selectedProduct.id));setSelected(null)}}><Trash2 size={15}/> Delete</button></div></aside></div>}
+    {selectedProduct && <div className="drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><aside className="drawer"><div className="drawer-head"><div><div className="eyebrow">PRODUCT DETAIL</div><h2>{selectedProduct.name}</h2></div><button className="icon-button" onClick={()=>setSelected(null)}><X size={18}/></button></div><div className="score-card"><span>PRODUCT SCORE</span><strong>{Math.round(totalScore(selectedProduct.scores))}<small>/100</small></strong><em>{scoreLabel(totalScore(selectedProduct.scores))} candidate</em></div><div className="detail-list"><Detail label="ASIN" value={selectedProduct.asin || "Not provided"}/><Detail label="Category" value={selectedProduct.category}/><Detail label="Status" value={selectedProduct.status}/><Detail label="Listing" value={selectedProduct.url || "Not provided"}/></div><div className="detail-notes"><b>Verification checklist</b><div className="verification-list">{(Object.keys(verificationLabels) as (keyof Verification)[]).map(key=><label key={key}><input type="checkbox" checked={!!selectedProduct.verification?.[key]} onChange={e=>updateVerification(selectedProduct.id,key,e.target.checked)}/><span>{verificationLabels[key]}</span></label>)}</div><div className="filter-result">{hardFilterIssues(selectedProduct).length ? <><b>Blocked from shortlist</b><ul>{hardFilterIssues(selectedProduct).map(issue=><li key={issue}>{issue}</li>)}</ul></> : <b>All hard filters passed. Ready for human review.</b>}</div></div><div className="detail-notes"><b>Research notes</b><p>{selectedProduct.notes || "No research notes yet."}</p></div><div className="drawer-actions">{selectedProduct.url && <a className="secondary" href={selectedProduct.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/> Open listing</a>}{selectedProduct.status !== "Shortlisted" && <button className="primary" disabled={hardFilterIssues(selectedProduct).length > 0} title={hardFilterIssues(selectedProduct).length ? "Complete verification checklist first" : "Shortlist product"} onClick={()=>{updateStatus(selectedProduct.id,"Shortlisted");setSelected(null)}}><Check size={16}/> Shortlist</button>}<button className="danger" onClick={()=>{persist(products.filter(p=>p.id!==selectedProduct.id));setSelected(null)}}><Trash2 size={15}/> Delete</button></div></aside></div>}
   </div>;
 }
 
