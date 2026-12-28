@@ -15,7 +15,7 @@
 - [ ] Daily discovery schedule and run logs.
 
 ## Phase 2 — Shorts production
-- [ ] Script and scene-plan generation.
+- [x] Editable English script and scene-plan workspace (local draft template; AI generation pending).
 - [ ] Verified product asset management.
 - [ ] Voiceover and caption pipeline.
 - [ ] FFmpeg vertical video renderer.
