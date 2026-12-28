@@ -1,6 +1,7 @@
 type SceneImageRequest = {
   productName?: string;
   category?: string;
+  productImage?: string;
   scene?: { visual?: string; narration?: string; onScreen?: string };
   sceneNumber?: number;
 };
@@ -15,31 +16,40 @@ export async function generateSceneImage(input: unknown) {
   const visual = typeof scene?.visual === "string" ? scene.visual.trim().slice(0, 500) : "";
   const narration = typeof scene?.narration === "string" ? scene.narration.trim().slice(0, 500) : "";
   const onScreen = typeof scene?.onScreen === "string" ? scene.onScreen.trim().slice(0, 120) : "";
+  const imageMatch = typeof data?.productImage === "string"
+    ? data.productImage.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/)
+    : null;
   if (!productName || !visual) throw new Error("Product name and scene visual direction are required.");
+  if (!imageMatch || data.productImage!.length > 11_500_000) {
+    throw new Error("Upload a permitted product reference image (maximum 8 MB) before generating scenes.");
+  }
 
   const prompt = [
-    "Create one polished, photorealistic vertical 9:16 editorial image for a YouTube Shorts product explainer.",
+    "Create a polished, photorealistic vertical 9:16 commercial scene for a YouTube Shorts product explainer.",
+    "IMPORTANT: The supplied init image is the actual product reference. Keep the product itself visually faithful to that reference: same silhouette, proportions, color, visible parts, controls, labels and construction. Do not redesign, replace, stylize, duplicate, or invent product details.",
+    "Change the surrounding environment, camera composition and lighting to match this scene while keeping the referenced product recognizable and consistent.",
     "Scene direction: " + visual,
     "Product category: " + (category || "everyday consumer product"),
     "Product name: " + productName,
     narration ? "Story context: " + narration : "",
     onScreen ? "Scene topic: " + onScreen : "",
-    "Composition: one clear focal subject, realistic lighting, premium commercial photography, clean uncluttered background, visually compelling, safe and plausible everyday context.",
-    "Do not add any text, letters, captions, logos, watermarks, brand marks, UI, collage panels, borders, or extra products.",
-    "Do not invent technical features, labels, materials, dimensions, controls, or product-specific details not explicitly described in the scene direction.",
-    "If the exact product appearance is unknown, create a generic contextual illustration and do not pretend it is an exact photograph of the real product."
+    "Composition: one clear focal subject, realistic lighting, premium commercial photography, clean uncluttered background, plausible everyday context.",
+    "Do not add text, letters, captions, logos, watermarks, brand marks, UI, collage panels, borders, or extra products.",
+    "Never invent technical features, materials, dimensions, controls, labels, or performance claims."
   ].filter(Boolean).join("\n");
 
   let response: Response;
   try {
-    response = await fetch("http://127.0.0.1:7860/sdapi/v1/txt2img", {
+    response = await fetch("http://127.0.0.1:7860/sdapi/v1/img2img", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         prompt,
-        negative_prompt: "text, letters, watermark, logo, distorted object, extra fingers, duplicate product, collage, frame, border, incorrect product controls",
+        negative_prompt: "different product, redesigned product, changed silhouette, changed color, extra parts, duplicate product, text, letters, watermark, logo, collage, frame, border, distorted object",
+        init_images: [imageMatch[2]],
+        denoising_strength: 0.35,
         seed: -1,
-        steps: 20,
+        steps: 24,
         width: 768,
         height: 1344,
         cfg_scale: 5
@@ -48,13 +58,13 @@ export async function generateSceneImage(input: unknown) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "connection failed";
-    throw new Error("Cannot reach Draw Things on 127.0.0.1:7860. Open Draw Things and enable its HTTP API server. " + message);
+    throw new Error("Cannot reach Draw Things image-to-image API at 127.0.0.1:7860. Keep Draw Things open and enable its HTTP API server. " + message);
   }
   const raw = await response.text();
-  if (!response.ok) throw new Error("Draw Things returned HTTP " + response.status + ": " + raw.slice(0, 350));
+  if (!response.ok) throw new Error("Draw Things image-to-image returned HTTP " + response.status + ": " + raw.slice(0, 350));
   let result: DrawThingsResponse;
   try { result = JSON.parse(raw) as DrawThingsResponse; }
-  catch { throw new Error("Draw Things returned an invalid response."); }
+  catch { throw new Error("Draw Things returned an invalid image-to-image response."); }
   const image = result.images?.[0];
   if (!image || typeof image !== "string") throw new Error("Draw Things did not return an image. Check that a compatible image model is loaded in the app.");
   const base64 = image.replace(/^data:image\/\w+;base64,/, "");
