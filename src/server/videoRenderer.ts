@@ -24,7 +24,8 @@ function run(command: string, args: string[]) {
   });
 }
 function decodeProductImage(value: unknown): { bytes: Buffer; extension: string } | null {
-  if (typeof value !== "string" || value.length > 11_000_000) return null;
+  if (typeof value !== "string") return null;
+  if (value.length > 11_500_000) throw new Error("Product image must be 8 MB or smaller.");
   const match = value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
   if (!match) throw new Error("Upload a PNG, JPG, or WebP product image (maximum 8 MB).");
   const bytes = Buffer.from(match[2], "base64");
@@ -56,7 +57,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       const base = imagePath
         ? `[${i * 2 + 1}:v]scale=760:760:force_original_aspect_ratio=decrease,format=rgba[product${i}];[ ${i}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
         : `[${i}:v]`;
-      const prefix = imagePath ? base.replace("[ ", "[") : base;
+      const prefix = base;
       filters.push(prefix + `drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=58:line_spacing=16:x=(w-text_w)/2:y=${imagePath ? 1250 : 560}:box=1:boxcolor=0x101114@0.35:boxborderw=30,` +
         `drawtext=fontfile=${fontPath}:textfile=${visualFile}:fontcolor=white:fontsize=32:line_spacing=14:x=(w-text_w)/2:y=${imagePath ? 1450 : 850}:box=1:boxcolor=0x101114@0.5:boxborderw=26,` +
         `drawtext=fontfile=${fontPath}:textfile=${narrationFile}:fontcolor=0xE3E5E8:fontsize=26:line_spacing=12:x=(w-text_w)/2:y=1660:box=1:boxcolor=0x101114@0.72:boxborderw=22[v${i}]`);
