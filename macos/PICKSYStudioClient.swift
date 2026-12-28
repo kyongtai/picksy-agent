@@ -1,0 +1,209 @@
+import SwiftUI
+import AppKit
+
+@MainActor
+final class StudioController: ObservableObject {
+    @Published var isRunning = false
+    @Published var isBusy = false
+    @Published var status = "서버 상태 확인 중"
+    @Published var logText = "PICKSY Studio Client\n"
+    private var pollTimer: Timer?
+
+    let projectPath = NSHomeDirectory() + "/picksy-agent"
+    let port = "5173"
+
+    init() {
+        refreshStatus()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshStatus() }
+        }
+    }
+
+    func append(_ text: String) {
+        logText += text
+        if logText.count > 18000 { logText = String(logText.suffix(14000)) }
+    }
+
+    func refreshStatus() {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        task.arguments = ["-lc", "lsof -tiTCP:\(port) -sTCP:LISTEN | head -n 1"]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = Pipe()
+        do {
+            try task.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            let pid = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            isRunning = !pid.isEmpty
+            status = isRunning ? "실행 중 · 포트 \(port)" : "중지됨"
+        } catch {
+            status = "상태 확인 실패"
+        }
+    }
+
+    func runCommand(_ title: String, command: String, openAfter: Bool = false) {
+        guard !isBusy else { return }
+        isBusy = true
+        append("\n▶ \(title)\n")
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        task.arguments = ["-lc", "cd \"\(projectPath)\" && " + command]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = pipe
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty, let line = String(data: data, encoding: .utf8) else { return }
+            Task { @MainActor in self?.append(line) }
+        }
+        task.terminationHandler = { [weak self] process in
+            pipe.fileHandleForReading.readabilityHandler = nil
+            Task { @MainActor in
+                self?.append(process.terminationStatus == 0 ? "\n✓ 완료\n" : "\n✕ 실패 (코드 \(process.terminationStatus))\n")
+                self?.isBusy = false
+                self?.refreshStatus()
+                if openAfter && process.terminationStatus == 0 {
+                    NSWorkspace.shared.open(URL(string: "http://127.0.0.1:5173")!)
+                }
+            }
+        }
+        do {
+            try task.run()
+        } catch {
+            append("실행 오류: \(error.localizedDescription)\n")
+            isBusy = false
+        }
+    }
+
+    func updateAndStart() {
+        let command = """
+        echo '[1/4] 기존 PICKSY 서버 종료'
+        PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
+        if [ -n "$PIDS" ]; then kill $PIDS; sleep 2; fi
+        echo '[2/4] GitHub 최신 코드 받기'
+        git pull --ff-only || exit 1
+        echo '[3/4] 빌드 검사'
+        npm run build || exit 1
+        echo '[4/4] 서버 실행'
+        mkdir -p logs
+        (nohup npm run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
+        sleep 2
+        lsof -iTCP:5173 -sTCP:LISTEN
+        """
+        runCommand("업데이트 및 서버 실행", command: command, openAfter: true)
+    }
+
+    func stopServer() {
+        runCommand("서버 중지", command: """
+        PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
+        if [ -n "$PIDS" ]; then kill $PIDS; echo "PICKSY 서버 종료 요청 완료"; else echo "실행 중인 서버가 없습니다"; fi
+        """)
+    }
+
+    func openStudio() {
+        NSWorkspace.shared.open(URL(string: "http://127.0.0.1:5173")!)
+    }
+}
+
+@main
+struct PICKSYStudioClientApp: App {
+    var body: some Scene {
+        WindowGroup {
+            ClientView()
+                .frame(minWidth: 620, minHeight: 520)
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+struct ClientView: View {
+    @StateObject private var controller = StudioController()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("PICKSY").font(.system(size: 25, weight: .bold, design: .rounded))
+                    Text("STUDIO CLIENT").font(.caption).tracking(2).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Label(controller.status, systemImage: controller.isRunning ? "checkmark.circle.fill" : "stop.circle")
+                    .foregroundStyle(controller.isRunning ? .green : .secondary)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(.quaternary, in: Capsule())
+            }
+
+            HStack(spacing: 10) {
+                Button(action: controller.updateAndStart) {
+                    Label("업데이트 및 실행", systemImage: "arrow.down.circle.fill")
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(controller.isBusy)
+
+                Button(action: controller.stopServer) {
+                    Label("서버 중지", systemImage: "stop.fill")
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                .disabled(controller.isBusy || !controller.isRunning)
+
+                Button(action: controller.openStudio) {
+                    Label("Studio 열기", systemImage: "safari")
+                        .frame(maxWidth: .infinity).padding(.vertical, 8)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!controller.isRunning)
+            }
+
+            HStack {
+                Label("프로젝트", systemImage: "folder")
+                Spacer()
+                Text("~/picksy-agent").foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            .font(.callout)
+
+            HStack {
+                Label("로컬 주소", systemImage: "link")
+                Spacer()
+                Text("http://127.0.0.1:5173").foregroundStyle(.secondary)
+                Button { controller.openStudio() } label: { Image(systemName: "arrow.up.right.square") }
+                    .buttonStyle(.plain)
+                    .disabled(!controller.isRunning)
+            }
+            .font(.callout)
+
+            HStack {
+                Text("작업 로그").font(.headline)
+                Spacer()
+                Button("로그 지우기") { controller.logText = "" }.buttonStyle(.link)
+            }
+
+            ScrollView {
+                Text(controller.logText.isEmpty ? "아직 기록이 없습니다." : controller.logText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(12)
+            }
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(.quaternary))
+
+            HStack {
+                if controller.isBusy {
+                    ProgressView().controlSize(.small)
+                    Text("작업 진행 중…").foregroundStyle(.secondary)
+                } else {
+                    Text("업데이트 시 빌드가 성공해야 서버가 실행됩니다.")
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("상태 새로고침") { controller.refreshStatus() }.buttonStyle(.link)
+            }
+            .font(.caption)
+        }
+        .padding(22)
+    }
+}
