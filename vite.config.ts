@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { generateContentPlan } from "./src/server/planGenerator";
+import { renderShortVideo } from "./src/server/videoRenderer";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
@@ -49,7 +50,6 @@ export default defineConfig(({ mode }) => {
 
             req.on("end", async () => {
               if (tooLarge) return;
-
               let payload: unknown;
               try {
                 payload = JSON.parse(body);
@@ -75,6 +75,63 @@ export default defineConfig(({ mode }) => {
                 res.end(JSON.stringify({
                   error: "Storyboard generation request failed on the server.",
                   detail: error instanceof Error ? error.message.slice(0, 500) : "Unknown server error."
+                }));
+              }
+            });
+          });
+
+          server.middlewares.use("/api/render-video", (req, res) => {
+            if (req.method !== "POST") {
+              res.statusCode = 405;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: "Method not allowed." }));
+              return;
+            }
+            const origin = req.headers.origin;
+            const host = req.headers.host;
+            try {
+              if (!origin || !host || new URL(origin).host !== host) {
+                res.statusCode = 403;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({ error: "Request origin not allowed." }));
+                return;
+              }
+            } catch {
+              res.statusCode = 403;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: "Invalid request origin." }));
+              return;
+            }
+
+            let body = "";
+            let tooLarge = false;
+            req.on("data", chunk => {
+              body += chunk;
+              if (body.length > 30000 && !tooLarge) {
+                tooLarge = true;
+                res.statusCode = 413;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({ error: "Storyboard payload is too large." }));
+                req.destroy();
+              }
+            });
+            req.on("end", async () => {
+              if (tooLarge) return;
+              try {
+                const payload = JSON.parse(body);
+                const video = await renderShortVideo(payload);
+                res.statusCode = 200;
+                res.setHeader("Content-Type", "video/mp4");
+                res.setHeader("Content-Length", String(video.length));
+                res.setHeader("Content-Disposition", 'attachment; filename="picksy-short-draft.mp4"');
+                res.end(video);
+              } catch (error) {
+                console.error("[PICKSY] Video render failed:", error);
+                res.statusCode = 500;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({
+                  error: "Video rendering failed.",
+                  detail: error instanceof Error ? error.message.slice(0, 500) : "Unknown render error."
                 }));
               }
             });
