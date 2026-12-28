@@ -135,106 +135,95 @@ CRITICAL FACT RULES:
     }
   };
 
-  try {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://picksy-studio.vercel.app",
-        "X-Title": "PICKSY Studio"
-      },
-      body: JSON.stringify({
-        models: [...FREE_MODEL_FALLBACKS],
-        temperature: 0.35,
-        max_tokens: 6000,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: JSON.stringify(user) }
-        ]
-      })
-    });
-
-    const rawResponse = await response.text();
-    if (!response.ok) {
-      let providerMessage = rawResponse.slice(0, 700);
-      try {
-        const parsedError = JSON.parse(rawResponse) as { error?: { message?: string; metadata?: { provider_name?: string; provider_error_code?: string } } };
-        providerMessage = parsedError.error?.message || providerMessage;
-        const provider = parsedError.error?.metadata?.provider_name;
-        const providerCode = parsedError.error?.metadata?.provider_error_code;
-        if (provider) providerMessage += ` (Provider: ${provider}${providerCode ? `, code ${providerCode}` : ""})`;
-      } catch {
-        // Keep the provider's plain-text error.
-      }
-      return {
-        status: response.status === 429 ? 429 : 502,
-        body: {
-          error: response.status === 429
-            ? "All configured free AI models are currently rate-limited. Please try again later."
-            : "All configured free AI model options failed to complete the request.",
-          detail: providerMessage || `HTTP ${response.status} with an empty response.`,
-          triedModels: FREE_MODEL_FALLBACKS
-        }
-      };
-    }
-
-    if (!rawResponse.trim()) {
-      return {
-        status: 502,
-        body: {
-          error: "OpenRouter returned an empty response from the free model fallback group.",
-          detail: "The provider returned HTTP success without a response body.",
-          triedModels: FREE_MODEL_FALLBACKS
-        }
-      };
-    }
-
-    let data: OpenRouterResponse;
+  const attemptErrors: string[] = [];
+  for (const model of FREE_MODEL_FALLBACKS) {
     try {
-      data = JSON.parse(rawResponse) as OpenRouterResponse;
-    } catch {
-      return { status: 502, body: { error: "OpenRouter returned an invalid JSON response.", detail: rawResponse.slice(0, 500) } };
-    }
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://picksy-studio.vercel.app",
+          "X-Title": "PICKSY Studio"
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.2,
+          max_tokens: 4000,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: JSON.stringify(user) }
+          ]
+        })
+      });
 
-    if (data.error?.message) {
-      return { status: 502, body: { error: "OpenRouter reported an error.", detail: data.error.message.slice(0, 500) } };
-    }
-
-    const choice = data.choices?.[0];
-    const content = extractContent(choice?.message?.content);
-    const actualModel = data.model || "unknown model";
-    if (choice?.finish_reason === "length") {
-      return {
-        status: 502,
-        body: {
-          error: "The selected free model reached its output limit before completing the storyboard. No incomplete plan was saved.",
-          detail: `Model: ${actualModel}; finish reason: length. The next attempt will use the same free-model fallback group.`
+      const rawResponse = await response.text();
+      if (!response.ok) {
+        let providerMessage = rawResponse.slice(0, 500);
+        try {
+          const parsedError = JSON.parse(rawResponse) as { error?: { message?: string; metadata?: { provider_name?: string; provider_error_code?: string } } };
+          providerMessage = parsedError.error?.message || providerMessage;
+          const provider = parsedError.error?.metadata?.provider_name;
+          const providerCode = parsedError.error?.metadata?.provider_error_code;
+          if (provider) providerMessage += ` (Provider: ${provider}${providerCode ? `, code ${providerCode}` : ""})`;
+        } catch {
+          // Keep the provider's plain-text error.
         }
-      };
-    }
-    if (!content) {
-      return {
-        status: 502,
-        body: {
-          error: "The free AI model returned no script content.",
-          detail: `Model: ${actualModel}; finish reason: ${choice?.finish_reason || "not provided"}.`
-        }
-      };
-    }
+        attemptErrors.push(`${model}: HTTP ${response.status} — ${providerMessage || "empty error response"}`);
+        continue;
+      }
 
-    const plan = parsePlan(content);
-    if (!plan) {
-      return {
-        status: 502,
-        body: {
-          error: "The AI response was not a complete five-scene storyboard. No incomplete plan was saved.",
-          detail: `Model: ${actualModel}; finish reason: ${choice?.finish_reason || "not provided"}.`
-        }
-      };
-    }
+      if (!rawResponse.trim()) {
+        attemptErrors.push(`${model}: empty response body`);
+        continue;
+      }
 
-    return { status: 200, body: { plan, model: actualModel } };
+      let data: OpenRouterResponse;
+      try {
+        data = JSON.parse(rawResponse) as OpenRouterResponse;
+      } catch {
+        attemptErrors.push(`${model}: invalid JSON response`);
+        continue;
+      }
+
+      if (data.error?.message) {
+        attemptErrors.push(`${model}: ${data.error.message.slice(0, 300)}`);
+        continue;
+      }
+
+      const choice = data.choices?.[0];
+      const content = extractContent(choice?.message?.content);
+      const actualModel = data.model || model;
+
+      if (choice?.finish_reason === "length") {
+        attemptErrors.push(`${actualModel}: output limit reached (finish_reason=length)`);
+        continue;
+      }
+      if (!content) {
+        attemptErrors.push(`${actualModel}: empty content (finish_reason=${choice?.finish_reason || "unknown"})`);
+        continue;
+      }
+
+      const plan = parsePlan(content);
+      if (!plan) {
+        attemptErrors.push(`${actualModel}: response was not a complete five-scene storyboard`);
+        continue;
+      }
+
+      return { status: 200, body: { plan, model: actualModel } };
+    } catch (error) {
+      attemptErrors.push(`${model}: ${error instanceof Error ? error.message : "request failed"}`);
+    }
+  }
+
+  return {
+    status: 502,
+    body: {
+      error: "All configured free AI models failed to produce a complete five-scene storyboard. No incomplete plan was saved.",
+      detail: attemptErrors.join(" | ").slice(0, 1800),
+      triedModels: FREE_MODEL_FALLBACKS
+    }
+  };
   } catch (error) {
     return {
       status: 502,
