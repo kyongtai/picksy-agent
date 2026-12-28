@@ -102,6 +102,11 @@ final class StudioController: ObservableObject {
     func openStudio() {
         NSWorkspace.shared.open(URL(string: "http://127.0.0.1:5173")!)
     }
+
+    func copyLogs() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(logText, forType: .string)
+    }
 }
 
 @main
@@ -175,6 +180,12 @@ struct ClientView: View {
             HStack {
                 Text("작업 로그").font(.headline)
                 Spacer()
+                Button {
+                    controller.copyLogs()
+                } label: {
+                    Label("로그 복사", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(.link)
                 Button("로그 지우기") { controller.logText = "" }.buttonStyle(.link)
             }
 
