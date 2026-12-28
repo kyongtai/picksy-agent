@@ -106,7 +106,7 @@ export default defineConfig(({ mode }) => {
             let body = "";
             req.on("data", chunk => {
               body += chunk;
-              if (body.length > 12000) {
+              if (body.length > 12_000_000) {
                 res.statusCode = 413;
                 res.setHeader("Content-Type", "application/json");
                 res.end(JSON.stringify({ error: "Scene prompt is too large." }));
