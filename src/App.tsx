@@ -32,7 +32,7 @@ type View = "Overview" | "Discover" | "Production" | "Analytics" | "Settings";
 export default function App() {
   const [view, setView] = useState<View>("Overview");
   const [products, setProducts] = useState<ProductCandidate[]>(() => {
-    try { return JSON.parse(localStorage.getItem("picksy-products") || "null") || initial; } catch { return initial; }
+    try { const stored = JSON.parse(localStorage.getItem("picksy-products") || "null"); return Array.isArray(stored) ? stored.map((p: ProductCandidate) => ({ ...p, verification: { ...emptyVerification, ...(p.verification || {}) } })) : initial; } catch { return initial; }
   });
   const [query, setQuery] = useState("");
   const [showAdd, setShowAdd] = useState(false);
