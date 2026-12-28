@@ -1,3 +1,11 @@
+export type Verification = {
+  listingVerified: boolean;
+  factsSourced: boolean;
+  assetRightsVerified: boolean;
+  safetyChecked: boolean;
+  affiliateEligible: boolean;
+};
+
 export type ProductCandidate = {
   id: string;
   name: string;
@@ -14,8 +22,25 @@ export type ProductCandidate = {
     differentiation: number;
     repeatability: number;
   };
+  verification: Verification;
   status: "Candidate" | "Shortlisted" | "Rejected";
   createdAt: string;
+};
+
+export const emptyVerification: Verification = {
+  listingVerified: false,
+  factsSourced: false,
+  assetRightsVerified: false,
+  safetyChecked: false,
+  affiliateEligible: false
+};
+
+export const verificationLabels: Record<keyof Verification, string> = {
+  listingVerified: "Amazon listing and ASIN verified",
+  factsSourced: "Product claims supported by sources",
+  assetRightsVerified: "Product image/media usage rights verified",
+  safetyChecked: "Safety, recall and counterfeit risks checked",
+  affiliateEligible: "Affiliate eligibility confirmed"
 };
 
 export const scoreWeights = {
@@ -33,6 +58,18 @@ export function totalScore(scores: ProductCandidate["scores"]) {
     const value = scores[key as keyof typeof scores];
     return sum + (Math.max(0, Math.min(5, value)) / 5) * weight;
   }, 0);
+}
+
+export function hardFilterIssues(product: Pick<ProductCandidate, "asin" | "url" | "verification">) {
+  const issues: string[] = [];
+  if (!/^[A-Z0-9]{10}$/.test(product.asin.trim().toUpperCase())) issues.push("Valid 10-character ASIN required");
+  let host = "";
+  try { host = new URL(product.url).hostname.toLowerCase(); } catch { /* missing or invalid URL */ }
+  if (!(host === "amazon.com" || host.endsWith(".amazon.com"))) issues.push("A valid Amazon.com listing URL is required");
+  for (const key of Object.keys(verificationLabels) as (keyof Verification)[]) {
+    if (!product.verification[key]) issues.push(verificationLabels[key]);
+  }
+  return issues;
 }
 
 export function scoreLabel(score: number) {
