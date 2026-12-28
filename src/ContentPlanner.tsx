@@ -47,7 +47,11 @@ export default function ContentPlanner({ products }: Props) {
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [productImage, setProductImage] = useState<File | null>(null);
-  const [productImageUrl, setProductImageUrl] = useState("");\n  const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);\n  const [generatingImages, setGeneratingImages] = useState(false);\n  const [imageGenerationError, setImageGenerationError] = useState("");\n  const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
+  const [productImageUrl, setProductImageUrl] = useState("");
+  const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);
+  const [generatingImages, setGeneratingImages] = useState(false);
+  const [imageGenerationError, setImageGenerationError] = useState("");
+  const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
