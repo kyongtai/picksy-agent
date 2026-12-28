@@ -18,16 +18,12 @@ export type GeneratedPlan = { title: string; hook: string; script: string; scene
 
 const text = (value: unknown, max = 1200) => typeof value === "string" ? value.trim().slice(0, max) : "";
 
-// Only zero-cost free variants, plus OpenRouter's free-only router as the final fallback.
-// The router selects from currently available free models; it cannot route to paid models.
+// Model IDs checked against OpenRouter's current public model catalog.
+// Keep only chat-completion text models with free access. The final router is free-only.
 const FREE_MODEL_FALLBACKS = [
-  "nvidia/nemotron-3-ultra:free",
   "nvidia/nemotron-3.5-super-vl:free",
-  "google/gemma-4-31b-it:free",
   "nvidia/nemotron-3.5-lightning:free",
-  "recursive/flint-1.1:free",
-  "particle-ai/particle-1:free",
-  "z-ai/glm-5.3:free",
+  "google/gemma-4-26b-a4b-it:free",
   "openrouter/free"
 ] as const;
 
@@ -161,7 +157,7 @@ CRITICAL FACT RULES:
               { role: "user", content: JSON.stringify(user) }
             ]
           }),
-          signal: AbortSignal.timeout(25000)
+          signal: AbortSignal.timeout(12000)
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : "network request failed";
