@@ -1,7 +1,7 @@
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { generateContentPlan } from "./src/server/planGenerator";
-import { renderShortVideo } from "./src/server/videoRenderer";
+import { renderShortVideo } from "./src/server/videoRenderer";\nimport { generateSceneImage } from "./src/server/sceneImageGenerator";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
@@ -75,6 +75,55 @@ export default defineConfig(({ mode }) => {
                 res.end(JSON.stringify({
                   error: "Storyboard generation request failed on the server.",
                   detail: error instanceof Error ? error.message.slice(0, 500) : "Unknown server error."
+                }));
+              }
+            });
+          });
+
+          server.middlewares.use("/api/generate-scene-image", (req, res) => {
+            if (req.method !== "POST") {
+              res.statusCode = 405;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: "Method not allowed." }));
+              return;
+            }
+            const origin = req.headers.origin;
+            const host = req.headers.host;
+            try {
+              if (!origin || !host || new URL(origin).host !== host) {
+                res.statusCode = 403;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({ error: "Request origin not allowed." }));
+                return;
+              }
+            } catch {
+              res.statusCode = 403;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: "Invalid request origin." }));
+              return;
+            }
+            let body = "";
+            req.on("data", chunk => {
+              body += chunk;
+              if (body.length > 12000) {
+                res.statusCode = 413;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({ error: "Scene prompt is too large." }));
+                req.destroy();
+              }
+            });
+            req.on("end", async () => {
+              try {
+                const result = await generateSceneImage(JSON.parse(body));
+                res.statusCode = 200;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify(result));
+              } catch (error) {
+                res.statusCode = 502;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({
+                  error: "Scene image generation failed.",
+                  detail: error instanceof Error ? error.message.slice(0, 500) : "Unknown image generation error."
                 }));
               }
             });
