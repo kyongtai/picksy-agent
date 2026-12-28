@@ -11,6 +11,7 @@ const initial: ProductCandidate[] = [
     url: "https://www.amazon.com/dp/B0BM6F4LHB",
     notes: "Demo record from the initial product discussion. Verify current listing facts, assets and affiliate eligibility before production.",
     scores: { demand: 4, visual: 5, intent: 4, trust: 3, economics: 3, differentiation: 4, repeatability: 4 },
+    verification: { ...emptyVerification },
     status: "Candidate",
     createdAt: new Date().toISOString()
   }
@@ -65,6 +66,8 @@ export default function App() {
 
   const updateStatus = (id: string, status: ProductCandidate["status"]) =>
     persist(products.map(p => p.id === id ? { ...p, status } : p));
+  const updateVerification = (id: string, key: keyof Verification, value: boolean) =>
+    persist(products.map(p => p.id === id ? { ...p, verification: { ...emptyVerification, ...(p.verification || {}), [key]: value } } : p));
 
   return <div className="shell">
     <aside className="sidebar">
