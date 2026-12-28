@@ -46,6 +46,8 @@ export default function ContentPlanner({ products }: Props) {
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [productImage, setProductImage] = useState<File | null>(null);
+  const [productImageUrl, setProductImageUrl] = useState("");
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
@@ -56,6 +58,8 @@ export default function ContentPlanner({ products }: Props) {
     setGeneratedModel("");
     setRenderError("");
     setVideoUrl("");
+    setProductImage(null);
+    setProductImageUrl("");
   }, [product?.id]);
 
   useEffect(() => () => {
