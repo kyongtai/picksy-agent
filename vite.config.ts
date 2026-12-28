@@ -107,7 +107,7 @@ export default defineConfig(({ mode }) => {
             let tooLarge = false;
             req.on("data", chunk => {
               body += chunk;
-              if (body.length > 30000 && !tooLarge) {
+              if (body.length > 12_000_000 && !tooLarge) {
                 tooLarge = true;
                 res.statusCode = 413;
                 res.setHeader("Content-Type", "application/json");
