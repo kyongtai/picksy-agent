@@ -177,7 +177,6 @@ export default function ContentPlanner({ products }: Props) {
     setSceneImages([null, null, null, null, null]);
     setVideoUrl("");
     try {
-      const productReference = await createProductReferenceImage(productImage);
       const generated: Array<string | null> = [null, null, null, null, null];
       for (let i = 0; i < 5; i++) {
         setImageGenerationScene(i + 1);
