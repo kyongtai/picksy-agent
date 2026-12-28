@@ -52,6 +52,7 @@ export default function ContentPlanner({ products }: Props) {
   const [generatingImages, setGeneratingImages] = useState(false);
   const [imageGenerationError, setImageGenerationError] = useState("");
   const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
+  const [imageGenerationScene, setImageGenerationScene] = useState(0);
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
@@ -139,11 +140,13 @@ export default function ContentPlanner({ products }: Props) {
     setGeneratingImages(true);
     setImageGenerationError("");
     setImageGenerationProgress(0);
+    setImageGenerationScene(1);
     setSceneImages([null, null, null, null, null]);
     setVideoUrl("");
     try {
       const generated: Array<string | null> = [null, null, null, null, null];
       for (let i = 0; i < 5; i++) {
+        setImageGenerationScene(i + 1);
         const response = await fetch("/api/generate-scene-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -177,6 +180,7 @@ export default function ContentPlanner({ products }: Props) {
       setImageGenerationError(error instanceof Error ? error.message : "Scene image generation failed.");
     } finally {
       setGeneratingImages(false);
+      setImageGenerationScene(0);
     }
   };
   const renderVideo = async () => {
@@ -251,6 +255,8 @@ export default function ContentPlanner({ products }: Props) {
       <div className="product-image-upload">
         <div><b>Scene images · AI generation</b><p>Generate five separate images from the five storyboard visual directions. This runs locally through Draw Things on your Mac; open the app and enable its HTTP API server on port 7860 first. Generated images are temporary and are not saved to the product record.</p></div>
         <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
+        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is generating the current scene image. This may take a little while; keep this page open.</p></div>}
+        {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
         {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
         {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
       </div>
