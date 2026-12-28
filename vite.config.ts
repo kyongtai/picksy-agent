@@ -13,16 +13,27 @@ export default defineConfig(({ mode }) => {
           server.middlewares.use("/api/generate-script", (req, res) => {
             if (req.method !== "POST") {
               res.statusCode = 405;
+              res.setHeader("Content-Type", "application/json");
               res.end(JSON.stringify({ error: "Method not allowed." }));
               return;
             }
+
             const origin = req.headers.origin;
             const host = req.headers.host;
-            if (!origin || !host || new URL(origin).host !== host) {
+            try {
+              if (!origin || !host || new URL(origin).host !== host) {
+                res.statusCode = 403;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({ error: "Request origin not allowed." }));
+                return;
+              }
+            } catch {
               res.statusCode = 403;
-              res.end(JSON.stringify({ error: "Request origin not allowed." }));
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: "Invalid request origin." }));
               return;
             }
+
             let body = "";
             let tooLarge = false;
             req.on("data", chunk => {
@@ -30,21 +41,41 @@ export default defineConfig(({ mode }) => {
               if (body.length > 12000 && !tooLarge) {
                 tooLarge = true;
                 res.statusCode = 413;
+                res.setHeader("Content-Type", "application/json");
                 res.end(JSON.stringify({ error: "Request is too large." }));
                 req.destroy();
               }
             });
+
             req.on("end", async () => {
               if (tooLarge) return;
+
+              let payload: unknown;
               try {
-                const result = await generateContentPlan(JSON.parse(body), env.OPENROUTER_API_KEY || "");
+                payload = JSON.parse(body);
+              } catch (error) {
+                res.statusCode = 400;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({
+                  error: "Invalid JSON request body.",
+                  detail: error instanceof Error ? error.message : "Could not parse request JSON."
+                }));
+                return;
+              }
+
+              try {
+                const result = await generateContentPlan(payload, env.OPENROUTER_API_KEY || "");
                 res.statusCode = result.status;
                 res.setHeader("Content-Type", "application/json");
                 res.end(JSON.stringify(result.body));
-              } catch {
-                res.statusCode = 400;
+              } catch (error) {
+                console.error("[PICKSY] Storyboard generation handler failed:", error);
+                res.statusCode = 500;
                 res.setHeader("Content-Type", "application/json");
-                res.end(JSON.stringify({ error: "Invalid JSON request." }));
+                res.end(JSON.stringify({
+                  error: "Storyboard generation request failed on the server.",
+                  detail: error instanceof Error ? error.message.slice(0, 500) : "Unknown server error."
+                }));
               }
             });
           });
