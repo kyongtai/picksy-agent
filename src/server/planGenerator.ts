@@ -161,7 +161,7 @@ CRITICAL FACT RULES:
               { role: "user", content: JSON.stringify(user) }
             ]
           }),
-          signal: AbortSignal.timeout(45000)
+          signal: AbortSignal.timeout(25000)
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : "network request failed";
@@ -169,7 +169,15 @@ CRITICAL FACT RULES:
         continue;
       }
 
-      const rawResponse = await response.text();
+      let rawResponse: string;
+      try {
+        rawResponse = await response.text();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "response body read failed";
+        attemptErrors.push(`${model}: response read failed — ${message.slice(0, 180)}`);
+        continue;
+      }
+
       if (!response.ok) {
         let providerMessage = rawResponse.slice(0, 500);
         try {
