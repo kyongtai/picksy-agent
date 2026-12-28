@@ -4,103 +4,70 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 type RenderScene = { time?: string; visual?: string; narration?: string; onScreen?: string };
-type RenderRequest = { title?: string; productName?: string; scenes?: RenderScene[] };
-
+type RenderRequest = { title?: string; productName?: string; scenes?: RenderScene[]; productImage?: string };
 const backgrounds = ["0x182235", "0x202b32", "0x292438", "0x1e302e", "0x182235"];
 
 function safeText(value: unknown, fallback: string, max = 700) {
   return typeof value === "string" ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim().slice(0, max) || fallback : fallback;
 }
-
 function wrap(value: string, maxChars: number) {
-  const words = value.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    const next = line ? line + " " + word : word;
-    if (next.length > maxChars && line) { lines.push(line); line = word; }
-    else line = next;
-  }
-  if (line) lines.push(line);
-  return lines.slice(0, 5).join("\n");
+  const words = value.split(/\s+/).filter(Boolean); const lines: string[] = []; let line = "";
+  for (const word of words) { const next = line ? line + " " + word : word; if (next.length > maxChars && line) { lines.push(line); line = word; } else line = next; }
+  if (line) lines.push(line); return lines.slice(0, 5).join("\n");
 }
-
 function run(command: string, args: string[]) {
   return new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] });
-    let errorText = "";
+    const child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"] }); let errorText = "";
     child.stderr.on("data", chunk => { errorText += String(chunk); if (errorText.length > 5000) errorText = errorText.slice(-5000); });
     child.on("error", error => reject(new Error(error.message)));
     child.on("close", code => code === 0 ? resolve() : reject(new Error(errorText.trim() || `ffmpeg exited with code ${code}`)));
   });
 }
+function decodeProductImage(value: unknown): { bytes: Buffer; extension: string } | null {
+  if (typeof value !== "string" || value.length > 11_000_000) return null;
+  const match = value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) throw new Error("Upload a PNG, JPG, or WebP product image (maximum 8 MB).");
+  const bytes = Buffer.from(match[2], "base64");
+  if (!bytes.length || bytes.length > 8 * 1024 * 1024) throw new Error("Product image must be 8 MB or smaller.");
+  return { bytes, extension: match[1] === "jpeg" ? "jpg" : match[1] };
+}
 
 export async function renderShortVideo(input: unknown): Promise<Buffer> {
   const data = input as RenderRequest;
-  if (!data || !Array.isArray(data.scenes) || data.scenes.length !== 5) {
-    throw new Error("A saved five-scene storyboard is required.");
-  }
-  const title = safeText(data.title, "PICKSY Short", 120);
-  const product = safeText(data.productName, "Product", 100);
-  const scenes = data.scenes.map(scene => ({
-    visual: safeText(scene?.visual, "Product scene", 400),
-    narration: safeText(scene?.narration, "", 700),
-    onScreen: safeText(scene?.onScreen, product, 100)
-  }));
-
-  const fontCandidates = [
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-    "/System/Library/Fonts/Supplemental/Helvetica.ttf",
-    "/Library/Fonts/Arial.ttf"
-  ];
-  const { access } = await import("node:fs/promises");
-  let fontPath = "";
-  for (const candidate of fontCandidates) {
-    try { await access(candidate); fontPath = candidate; break; } catch { /* try next font */ }
-  }
+  if (!data || !Array.isArray(data.scenes) || data.scenes.length !== 5) throw new Error("A saved five-scene storyboard is required.");
+  const title = safeText(data.title, "PICKSY Short", 120); const product = safeText(data.productName, "Product", 100);
+  const scenes = data.scenes.map(scene => ({ visual: safeText(scene?.visual, "Product scene", 400), narration: safeText(scene?.narration, "", 700), onScreen: safeText(scene?.onScreen, product, 100) }));
+  const image = decodeProductImage(data.productImage);
+  const fontCandidates = ["/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Helvetica.ttf", "/Library/Fonts/Arial.ttf"];
+  const { access } = await import("node:fs/promises"); let fontPath = "";
+  for (const candidate of fontCandidates) { try { await access(candidate); fontPath = candidate; break; } catch { /* try next font */ } }
   if (!fontPath) throw new Error("A macOS TrueType font was not found. Install Arial or Helvetica fonts and retry.");
-
   const work = await mkdtemp(join(tmpdir(), "picksy-render-"));
   try {
-    const inputs: string[] = [];
-    const filters: string[] = [];
+    const inputs: string[] = []; const filters: string[] = [];
+    let imagePath = "";
+    if (image) { imagePath = join(work, `product.${image.extension}`); await writeFile(imagePath, image.bytes); }
     for (let i = 0; i < 5; i++) {
       inputs.push("-f", "lavfi", "-i", `color=c=${backgrounds[i]}:s=1080x1920:r=30:d=6`);
-      const labelFile = join(work, `label-${i}.txt`);
-      const titleFile = join(work, "title.txt");
-      const visualFile = join(work, `visual-${i}.txt`);
-      const narrationFile = join(work, `narration-${i}.txt`);
-      await Promise.all([
-        writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8"),
-        writeFile(titleFile, wrap(title, 30), "utf8"),
-        writeFile(visualFile, wrap(scenes[i].visual, 36), "utf8"),
-        writeFile(narrationFile, wrap(scenes[i].narration, 38), "utf8")
-      ]);
-      filters.push(
-        `[${i}:v]drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=66:line_spacing=16:x=(w-text_w)/2:y=560:box=1:boxcolor=0x101114@0.28:boxborderw=34,` +
-        `drawtext=fontfile=${fontPath}:textfile=${visualFile}:fontcolor=white:fontsize=38:line_spacing=14:x=(w-text_w)/2:y=850:box=1:boxcolor=0x101114@0.45:boxborderw=28,` +
-        `drawtext=fontfile=${fontPath}:textfile=${narrationFile}:fontcolor=0xE3E5E8:fontsize=30:line_spacing=12:x=(w-text_w)/2:y=1320:box=1:boxcolor=0x101114@0.72:boxborderw=24[v${i}]`
-      );
+      if (imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
+      const labelFile = join(work, `label-${i}.txt`); const titleFile = join(work, "title.txt");
+      const visualFile = join(work, `visual-${i}.txt`); const narrationFile = join(work, `narration-${i}.txt`);
+      await Promise.all([writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8"), writeFile(titleFile, wrap(title, 30), "utf8"), writeFile(visualFile, wrap(scenes[i].visual, 36), "utf8"), writeFile(narrationFile, wrap(scenes[i].narration, 38), "utf8")]);
+      const base = imagePath
+        ? `[${i * 2 + 1}:v]scale=760:760:force_original_aspect_ratio=decrease,format=rgba[product${i}];[ ${i}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
+        : `[${i}:v]`;
+      const prefix = imagePath ? base.replace("[ ", "[") : base;
+      filters.push(prefix + `drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=58:line_spacing=16:x=(w-text_w)/2:y=${imagePath ? 1250 : 560}:box=1:boxcolor=0x101114@0.35:boxborderw=30,` +
+        `drawtext=fontfile=${fontPath}:textfile=${visualFile}:fontcolor=white:fontsize=32:line_spacing=14:x=(w-text_w)/2:y=${imagePath ? 1450 : 850}:box=1:boxcolor=0x101114@0.5:boxborderw=26,` +
+        `drawtext=fontfile=${fontPath}:textfile=${narrationFile}:fontcolor=0xE3E5E8:fontsize=26:line_spacing=12:x=(w-text_w)/2:y=1660:box=1:boxcolor=0x101114@0.72:boxborderw=22[v${i}]`);
     }
     filters.push(`[v0][v1][v2][v3][v4]concat=n=5:v=1:a=0,drawtext=fontfile=${fontPath}:text='PICKSY  •  DRAFT':fontcolor=white@0.55:fontsize=24:x=48:y=70,format=yuv420p[outv]`);
-    const graph = join(work, "filter.txt");
-    const output = join(work, "short.mp4");
-    await writeFile(graph, filters.join(";"), "utf8");
-    await run("ffmpeg", [
-      "-hide_banner", "-loglevel", "error", "-y",
-      ...inputs,
-      "-filter_complex_script", graph,
-      "-map", "[outv]", "-an", "-t", "30",
-      "-r", "30", "-c:v", "libx264", "-preset", "veryfast",
-      "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-      output
-    ]);
+    const graph = join(work, "filter.txt"); const output = join(work, "short.mp4"); await writeFile(graph, filters.join(";"), "utf8");
+    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...inputs, "-filter_complex_script", graph, "-map", "[outv]", "-an", "-t", "30", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output]);
     return await readFile(output);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown render error.";
     if (message.includes("ENOENT")) throw new Error("FFmpeg is not installed. Install it with: brew install ffmpeg");
     throw error;
-  } finally {
-    await rm(work, { recursive: true, force: true });
-  }
+  } finally { await rm(work, { recursive: true, force: true }); }
 }
