@@ -15,7 +15,8 @@
 - [ ] Daily discovery schedule and run logs.
 
 ## Phase 2 — Shorts production
-- [x] Editable English script and scene-plan workspace (local draft template; AI generation pending).
+- [x] Editable English script and scene-plan workspace.
+- [x] AI-assisted English script and five-scene storyboard generation (OpenRouter free router; human review required).
 - [ ] Verified product asset management.
 - [ ] Voiceover and caption pipeline.
 - [ ] FFmpeg vertical video renderer.
