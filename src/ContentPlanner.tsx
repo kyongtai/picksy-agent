@@ -82,8 +82,19 @@ export default function ContentPlanner({ products }: Props) {
           notes: product.notes, verification: product.verification
         })
       });
-      const data = await response.json() as { error?: string; plan?: Omit<Plan, "updatedAt">; model?: string };
-      if (!response.ok || !data.plan) throw new Error(data.error || "AI generation failed.");
+      const responseText = await response.text();
+      let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string };
+      try {
+        data = responseText.trim()
+          ? JSON.parse(responseText) as typeof data
+          : { error: `The server returned an empty response (HTTP ${response.status}).` };
+      } catch {
+        data = { error: `The server returned an invalid response (HTTP ${response.status}).`, detail: responseText.slice(0, 300) };
+      }
+      if (!response.ok || !data.plan) {
+        const detail = data.detail ? ` — ${data.detail}` : "";
+        throw new Error((data.error || "AI generation failed.") + detail);
+      }
       setPlan({ ...data.plan, updatedAt: new Date().toISOString() });
       setSaved(false);
       setGeneratedModel(data.model || "OpenRouter free model");
