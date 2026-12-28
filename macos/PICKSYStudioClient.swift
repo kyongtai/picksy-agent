@@ -43,7 +43,7 @@ final class StudioController: ObservableObject {
         }
     }
 
-    func runCommand(_ title: String, command: String, openAfter: Bool = false) {
+    func runCommand(_ title: String, command: String) {
         guard !isBusy else { return }
         isBusy = true
         append("\n▶ \(title)\n")
@@ -64,9 +64,6 @@ final class StudioController: ObservableObject {
                 self?.append(process.terminationStatus == 0 ? "\n✓ 완료\n" : "\n✕ 실패 (코드 \(process.terminationStatus))\n")
                 self?.isBusy = false
                 self?.refreshStatus()
-                if openAfter && process.terminationStatus == 0 {
-                    NSWorkspace.shared.open(URL(string: "http://127.0.0.1:5173")!)
-                }
             }
         }
         do {
@@ -92,7 +89,7 @@ final class StudioController: ObservableObject {
         sleep 2
         lsof -iTCP:5173 -sTCP:LISTEN
         """
-        runCommand("업데이트 및 서버 실행", command: command, openAfter: true)
+        runCommand("업데이트 및 서버 실행", command: command)
     }
 
     func stopServer() {
