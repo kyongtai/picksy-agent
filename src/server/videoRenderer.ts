@@ -55,7 +55,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       const visualFile = join(work, `visual-${i}.txt`); const narrationFile = join(work, `narration-${i}.txt`);
       await Promise.all([writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8"), writeFile(titleFile, wrap(title, 30), "utf8"), writeFile(visualFile, wrap(scenes[i].visual, 36), "utf8"), writeFile(narrationFile, wrap(scenes[i].narration, 38), "utf8")]);
       const base = imagePath
-        ? `[${i * 2 + 1}:v]scale=760:760:force_original_aspect_ratio=decrease,format=rgba[product${i}];[ ${i}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
+        ? `[${i * 2 + 1}:v]scale=760:760:force_original_aspect_ratio=decrease,format=rgba[product${i}];[${i}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
         : `[${i}:v]`;
       const prefix = base;
       filters.push(prefix + `drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=58:line_spacing=16:x=(w-text_w)/2:y=${imagePath ? 1250 : 560}:box=1:boxcolor=0x101114@0.35:boxborderw=30,` +
