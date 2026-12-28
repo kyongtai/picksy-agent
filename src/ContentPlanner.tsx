@@ -136,10 +136,16 @@ export default function ContentPlanner({ products }: Props) {
     setRenderError("");
     setVideoUrl("");
     try {
+      const imageData = productImage ? await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the product image."));
+        reader.onerror = () => reject(new Error("Could not read the product image."));
+        reader.readAsDataURL(productImage);
+      }) : undefined;
       const response = await fetch("/api/render-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes })
+        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, productImage: imageData })
       });
       if (!response.ok) {
         let message = `Video rendering failed (HTTP ${response.status}).`;
@@ -193,8 +199,13 @@ export default function ContentPlanner({ products }: Props) {
     <div className="planner-warning"><Check size={16}/><span><b>Human review required.</b> AI output is a creative draft, not independent fact verification. Use only sourced product claims, confirm asset rights, and approve the script before production.</span></div>
     <section className="planner-panel render-panel">
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
+      <div className="product-image-upload">
+        <div><b>Product image</b><p>Upload a product image you have permission to use. It will appear in all five scenes and is not saved to the product record.</p></div>
+        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload product image" onChange={e => { const file = e.target.files?.[0] ?? null; if (file && file.size > 8 * 1024 * 1024) { setRenderError("Image must be 8 MB or smaller."); e.target.value = ""; return; } setRenderError(""); setProductImage(file); setProductImageUrl(file ? URL.createObjectURL(file) : ""); setVideoUrl(""); }} />
+        {productImageUrl && <div className="product-image-preview"><img src={productImageUrl} alt="Selected product" /><button className="secondary" type="button" onClick={() => { setProductImage(null); setProductImageUrl(""); setVideoUrl(""); }}>Remove image</button></div>}
+      </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Render MP4 creates a 30-second vertical draft with five scene cards and on-screen narration captions. This first pass has no voice audio or product photos.</p>}
+      {saved && !videoUrl && <p className="render-note">Render MP4 creates a 30-second vertical draft. If an image is selected, it appears in each scene. Voice audio is not included yet.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;
