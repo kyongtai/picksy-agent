@@ -18,12 +18,17 @@ export type GeneratedPlan = { title: string; hook: string; script: string; scene
 
 const text = (value: unknown, max = 1200) => typeof value === "string" ? value.trim().slice(0, max) : "";
 
-// Keep every entry on an explicitly free OpenRouter model variant.
-// The application tries each free model in order, including after incomplete output.
+// Only zero-cost free variants, plus OpenRouter's free-only router as the final fallback.
+// The router selects from currently available free models; it cannot route to paid models.
 const FREE_MODEL_FALLBACKS = [
+  "nvidia/nemotron-3-ultra:free",
+  "nvidia/nemotron-3.5-super-vl:free",
   "google/gemma-4-31b-it:free",
   "nvidia/nemotron-3.5-lightning:free",
-  "z-ai/glm-5.3:free"
+  "recursive/flint-1.1:free",
+  "particle-ai/particle-1:free",
+  "z-ai/glm-5.3:free",
+  "openrouter/free"
 ] as const;
 
 type OpenRouterResponse = {
@@ -116,7 +121,7 @@ CRITICAL FACT RULES:
 - Do not imply product images are licensed or approved. Visual directions must say to use verified/approved product assets and must not alter the product's real appearance.
 - Include a neutral call to action; do not invent a discount or urgency.
 - The script must be the combined narration in scene order.
-- Keep the JSON concise enough to fit within the output token limit.`;
+- Keep every field short and the JSON compact. Do not include explanations or extra keys.`;
 
   const user = {
     product: {
@@ -137,24 +142,32 @@ CRITICAL FACT RULES:
 
   const attemptErrors: string[] = [];
   for (const model of FREE_MODEL_FALLBACKS) {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://picksy-studio.vercel.app",
-          "X-Title": "PICKSY Studio"
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.2,
-          max_tokens: 4000,
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: JSON.stringify(user) }
-          ]
-        })
-      });
+      let response: Response;
+      try {
+        response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://picksy-studio.vercel.app",
+            "X-Title": "PICKSY Studio"
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.2,
+            max_tokens: 2200,
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: JSON.stringify(user) }
+            ]
+          }),
+          signal: AbortSignal.timeout(45000)
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "network request failed";
+        attemptErrors.push(`${model}: request failed — ${message.slice(0, 180)}`);
+        continue;
+      }
 
       const rawResponse = await response.text();
       if (!response.ok) {
