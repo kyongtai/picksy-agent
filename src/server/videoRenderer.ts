@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 type RenderScene = { time?: string; visual?: string; narration?: string; onScreen?: string };
-type RenderRequest = { title?: string; productName?: string; scenes?: RenderScene[]; productImage?: string };
+type RenderRequest = { title?: string; productName?: string; scenes?: RenderScene[]; productImage?: string; sceneImages?: Array<string | null> };
 const backgrounds = ["0x182235", "0x202b32", "0x292438", "0x1e302e", "0x182235"];
 
 function safeText(value: unknown, fallback: string, max = 700) {
@@ -38,7 +38,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
   if (!data || !Array.isArray(data.scenes) || data.scenes.length !== 5) throw new Error("A saved five-scene storyboard is required.");
   const title = safeText(data.title, "PICKSY Short", 120); const product = safeText(data.productName, "Product", 100);
   const scenes = data.scenes.map(scene => ({ visual: safeText(scene?.visual, "Product scene", 400), narration: safeText(scene?.narration, "", 700), onScreen: safeText(scene?.onScreen, product, 100) }));
-  const image = decodeProductImage(data.productImage);
+  const legacyImage = decodeProductImage(data.productImage);\n  const sceneImages = Array.isArray(data.sceneImages) ? data.sceneImages.slice(0, 5).map(value => decodeProductImage(value)) : [];\n  while (sceneImages.length < 5) sceneImages.push(null);
   const fontCandidates = ["/System/Library/Fonts/Supplemental/Arial.ttf", "/System/Library/Fonts/Supplemental/Helvetica.ttf", "/Library/Fonts/Arial.ttf"];
   const { access } = await import("node:fs/promises"); let fontPath = "";
   for (const candidate of fontCandidates) { try { await access(candidate); fontPath = candidate; break; } catch { /* try next font */ } }
@@ -50,7 +50,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
     if (image) { imagePath = join(work, `product.${image.extension}`); await writeFile(imagePath, image.bytes); }
     for (let i = 0; i < 5; i++) {
       inputs.push("-f", "lavfi", "-i", `color=c=${backgrounds[i]}:s=1080x1920:r=30:d=6`);
-      if (imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
+      const imagePath = imagePaths[i];\n      const imageInputIndex = inputs.filter((value, index) => value === "-i").length;\n      if (imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
       const labelFile = join(work, `label-${i}.txt`); const titleFile = join(work, "title.txt");
       const visualFile = join(work, `visual-${i}.txt`); const narrationFile = join(work, `narration-${i}.txt`);
       await Promise.all([writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8"), writeFile(titleFile, wrap(title, 30), "utf8"), writeFile(visualFile, wrap(scenes[i].visual, 36), "utf8"), writeFile(narrationFile, wrap(scenes[i].narration, 38), "utf8")]);
