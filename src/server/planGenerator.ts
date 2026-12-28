@@ -224,14 +224,4 @@ CRITICAL FACT RULES:
       triedModels: FREE_MODEL_FALLBACKS
     }
   };
-  } catch (error) {
-    return {
-      status: 502,
-      body: {
-        error: "The free AI request could not be completed.",
-        detail: error instanceof Error ? error.message : "Unexpected AI generation error.",
-        triedModels: FREE_MODEL_FALLBACKS
-      }
-    };
-  }
 }
