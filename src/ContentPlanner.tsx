@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, FileText, RotateCcw, Save, WandSparkles } from "lucide-react";
+import { Check, Copy, FileText, RotateCcw, Save, WandSparkles, LoaderCircle, Sparkles } from "lucide-react";
 import type { ProductCandidate } from "./types";
 
 type Scene = { time: string; visual: string; narration: string; onScreen: string };
@@ -40,12 +40,17 @@ export default function ContentPlanner({ products }: Props) {
   });
   const [plan, setPlan] = useState<Plan | null>(null);
   const [saved, setSaved] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState("");
+  const [generatedModel, setGeneratedModel] = useState("");
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
     setProductId(product.id);
     setPlan(plans[product.id] ?? starterPlan(product));
     setSaved(Boolean(plans[product.id]));
+    setGenerationError("");
+    setGeneratedModel("");
   }, [product?.id]);
 
   const update = (patch: Partial<Plan>) => {
@@ -59,9 +64,34 @@ export default function ContentPlanner({ products }: Props) {
     localStorage.setItem(storageKey, JSON.stringify(next));
     setSaved(true);
   };
-  const reset = () => { if (product) { setPlan(starterPlan(product)); setSaved(false); } };
+  const reset = () => { if (product) { setPlan(starterPlan(product)); setSaved(false); setGenerationError(""); setGeneratedModel(""); } };
   const copyScript = async () => {
     if (plan) await navigator.clipboard.writeText(plan.script);
+  };
+  const generate = async () => {
+    if (!product || generating) return;
+    setGenerating(true);
+    setGenerationError("");
+    setGeneratedModel("");
+    try {
+      const response = await fetch("/api/generate-script", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: product.name, category: product.category, asin: product.asin, url: product.url,
+          notes: product.notes, verification: product.verification
+        })
+      });
+      const data = await response.json() as { error?: string; plan?: Omit<Plan, "updatedAt">; model?: string };
+      if (!response.ok || !data.plan) throw new Error(data.error || "AI generation failed.");
+      setPlan({ ...data.plan, updatedAt: new Date().toISOString() });
+      setSaved(false);
+      setGeneratedModel(data.model || "OpenRouter free model");
+    } catch (error) {
+      setGenerationError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
+    } finally {
+      setGenerating(false);
+    }
   };
 
   if (!eligible.length) return <div className="empty-state"><div className="empty-icon"><FileText/></div><div className="eyebrow">CONTENT PLANNING</div><h1>No shortlisted products yet.</h1><p>Complete the product review and shortlist a candidate in Discover. It will appear here for script and scene planning.</p><span>WAITING FOR SHORTLIST</span></div>;
@@ -72,8 +102,15 @@ export default function ContentPlanner({ products }: Props) {
   };
 
   return <div className="planner">
-    <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Draft an English script and a scene-by-scene production brief.</p></div><div className="planner-actions"><button className="secondary" onClick={reset}><RotateCcw size={15}/> Reset draft</button><button className="primary" onClick={save}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button></div></div>
+    <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Generate an English script and a scene-by-scene production brief.</p></div><div className="planner-actions">
+      <button className="primary" onClick={generate} disabled={generating}><WandSparkles size={15}/>{generating ? "Generating..." : "Generate with AI"}</button>
+      <button className="secondary" onClick={reset} disabled={generating}><RotateCcw size={15}/> Reset draft</button>
+      <button className="secondary" onClick={save} disabled={generating}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
+    </div></div>
     <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+    {generationError && <div className="planner-error" role="alert"><b>AI generation failed.</b> {generationError}</div>}
+    {generatedModel && <div className="planner-generated"><Sparkles size={14}/> Generated with {generatedModel}. Review every product claim before use.</div>}
+    {generating && <div className="planner-loading"><LoaderCircle size={16}/> Creating your English script and five-scene storyboard…</div>}
     <div className="planner-grid">
       <section className="planner-panel"><div className="planner-panel-head"><div><span>01 · VIDEO CONCEPT</span><h2>Creative direction</h2></div><WandSparkles size={18}/></div>
         <label>Working title<input value={plan.title} onChange={e => update({title:e.target.value})}/></label>
@@ -85,6 +122,6 @@ export default function ContentPlanner({ products }: Props) {
         <div className="scene-list">{plan.scenes.map((scene, i) => <article className="scene-card" key={i}><div className="scene-number">{String(i+1).padStart(2,"0")}</div><div className="scene-fields"><div className="scene-meta"><b>Scene {i+1}</b><input aria-label={`Scene ${i+1} timing`} value={scene.time} onChange={e=>updateScene(i,{time:e.target.value})}/></div><label>Visual direction<textarea value={scene.visual} onChange={e=>updateScene(i,{visual:e.target.value})}/></label><label>Voiceover<textarea value={scene.narration} onChange={e=>updateScene(i,{narration:e.target.value})}/></label><label>On-screen text<input value={scene.onScreen} onChange={e=>updateScene(i,{onScreen:e.target.value})}/></label></div></article>)}</div>
       </section>
     </div>
-    <div className="planner-warning"><Check size={16}/><span><b>Human review required.</b> This is a starter draft, not AI-verified research or a finished video. Replace bracketed notes with sourced facts, confirm asset rights, and approve the script before production.</span></div>
+    <div className="planner-warning"><Check size={16}/><span><b>Human review required.</b> AI output is a creative draft, not independent fact verification. Use only sourced product claims, confirm asset rights, and approve the script before production.</span></div>
   </div>;
 }
