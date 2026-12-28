@@ -10,6 +10,10 @@ if ! command -v swiftc >/dev/null 2>&1; then
   exit 1
 fi
 
+# Quit an already-running client so the newly compiled binary is actually loaded.
+osascript -e 'tell application "PICKSY Studio Client" to quit' >/dev/null 2>&1 || true
+sleep 1
+
 mkdir -p "$APP/Contents/MacOS"
 
 swiftc -parse-as-library -O -framework SwiftUI -framework AppKit \
