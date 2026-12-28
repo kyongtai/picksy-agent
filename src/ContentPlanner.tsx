@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, FileText, RotateCcw, Save, WandSparkles, LoaderCircle, Sparkles } from "lucide-react";
+import { Check, Copy, FileText, RotateCcw, Save, WandSparkles, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
 import type { ProductCandidate } from "./types";
 
 type Scene = { time: string; visual: string; narration: string; onScreen: string };
@@ -43,6 +43,9 @@ export default function ContentPlanner({ products }: Props) {
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [generatedModel, setGeneratedModel] = useState("");
+  const [rendering, setRendering] = useState(false);
+  const [renderError, setRenderError] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
@@ -51,11 +54,19 @@ export default function ContentPlanner({ products }: Props) {
     setSaved(Boolean(plans[product.id]));
     setGenerationError("");
     setGeneratedModel("");
+    setRenderError("");
+    setVideoUrl("");
   }, [product?.id]);
+
+  useEffect(() => () => {
+    if (videoUrl) URL.revokeObjectURL(videoUrl);
+  }, [videoUrl]);
 
   const update = (patch: Partial<Plan>) => {
     setPlan(current => current ? { ...current, ...patch } : current);
     setSaved(false);
+    setVideoUrl("");
+    setRenderError("");
   };
   const save = () => {
     if (!product || !plan) return;
@@ -64,7 +75,16 @@ export default function ContentPlanner({ products }: Props) {
     localStorage.setItem(storageKey, JSON.stringify(next));
     setSaved(true);
   };
-  const reset = () => { if (product) { setPlan(starterPlan(product)); setSaved(false); setGenerationError(""); setGeneratedModel(""); } };
+  const reset = () => {
+    if (product) {
+      setPlan(starterPlan(product));
+      setSaved(false);
+      setGenerationError("");
+      setGeneratedModel("");
+      setRenderError("");
+      setVideoUrl("");
+    }
+  };
   const copyScript = async () => {
     if (plan) await navigator.clipboard.writeText(plan.script);
   };
@@ -73,6 +93,8 @@ export default function ContentPlanner({ products }: Props) {
     setGenerating(true);
     setGenerationError("");
     setGeneratedModel("");
+    setVideoUrl("");
+    setRenderError("");
     try {
       const response = await fetch("/api/generate-script", {
         method: "POST",
@@ -104,6 +126,34 @@ export default function ContentPlanner({ products }: Props) {
       setGenerating(false);
     }
   };
+  const renderVideo = async () => {
+    if (!product || !plan || !saved || rendering) return;
+    setRendering(true);
+    setRenderError("");
+    setVideoUrl("");
+    try {
+      const response = await fetch("/api/render-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes })
+      });
+      if (!response.ok) {
+        let message = `Video rendering failed (HTTP ${response.status}).`;
+        try {
+          const data = await response.json() as { error?: string; detail?: string };
+          message = [data.error, data.detail].filter(Boolean).join(" — ") || message;
+        } catch { /* keep HTTP fallback */ }
+        throw new Error(message);
+      }
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("The renderer returned an empty video file.");
+      setVideoUrl(URL.createObjectURL(blob));
+    } catch (error) {
+      setRenderError(error instanceof Error ? error.message : "Video rendering failed.");
+    } finally {
+      setRendering(false);
+    }
+  };
 
   if (!eligible.length) return <div className="empty-state"><div className="empty-icon"><FileText/></div><div className="eyebrow">CONTENT PLANNING</div><h1>No shortlisted products yet.</h1><p>Complete the product review and shortlist a candidate in Discover. It will appear here for script and scene planning.</p><span>WAITING FOR SHORTLIST</span></div>;
   if (!product || !plan) return null;
@@ -115,13 +165,16 @@ export default function ContentPlanner({ products }: Props) {
   return <div className="planner">
     <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Generate an English script and a scene-by-scene production brief.</p></div><div className="planner-actions">
       <button className="primary" onClick={generate} disabled={generating}><WandSparkles size={15}/>{generating ? "Generating..." : "Generate with AI"}</button>
-      <button className="secondary" onClick={reset} disabled={generating}><RotateCcw size={15}/> Reset draft</button>
-      <button className="secondary" onClick={save} disabled={generating}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
+      <button className="secondary" onClick={reset} disabled={generating || rendering}><RotateCcw size={15}/> Reset draft</button>
+      <button className="secondary" onClick={save} disabled={generating || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
+      <button className="primary" onClick={renderVideo} disabled={!saved || generating || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
     </div></div>
     <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
     {generationError && <div className="planner-error" role="alert"><b>AI generation failed.</b> {generationError}</div>}
     {generatedModel && <div className="planner-generated"><Sparkles size={14}/> Generated with {generatedModel}. Review every product claim before use.</div>}
     {generating && <div className="planner-loading"><LoaderCircle size={16}/> Creating your English script and five-scene storyboard…</div>}
+    {renderError && <div className="planner-error" role="alert"><b>MP4 rendering failed.</b> {renderError}</div>}
+    {rendering && <div className="planner-loading"><LoaderCircle size={16}/> Rendering five scenes into a 1080 × 1920 MP4…</div>}
     <div className="planner-grid">
       <section className="planner-panel"><div className="planner-panel-head"><div><span>01 · VIDEO CONCEPT</span><h2>Creative direction</h2></div><WandSparkles size={18}/></div>
         <label>Working title<input value={plan.title} onChange={e => update({title:e.target.value})}/></label>
@@ -134,5 +187,11 @@ export default function ContentPlanner({ products }: Props) {
       </section>
     </div>
     <div className="planner-warning"><Check size={16}/><span><b>Human review required.</b> AI output is a creative draft, not independent fact verification. Use only sourced product claims, confirm asset rights, and approve the script before production.</span></div>
+    <section className="planner-panel render-panel">
+      <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
+      {!saved && <p className="render-note">Save the current plan before rendering.</p>}
+      {saved && !videoUrl && <p className="render-note">Render MP4 creates a 30-second vertical draft with five scene cards and on-screen narration captions. This first pass has no voice audio or product photos.</p>}
+      {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
+    </section>
   </div>;
 }
