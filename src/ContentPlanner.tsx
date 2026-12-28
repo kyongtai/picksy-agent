@@ -131,7 +131,7 @@ export default function ContentPlanner({ products }: Props) {
     }
   };
   const generateSceneImages = async () => {
-    if (!product || !plan || generatingImages || plan.scenes.length !== 5) return;
+    if (!product || !plan || !saved || generatingImages || plan.scenes.length !== 5) return;
     setGeneratingImages(true);
     setImageGenerationError("");
     setImageGenerationProgress(0);
