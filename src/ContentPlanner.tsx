@@ -200,12 +200,12 @@ export default function ContentPlanner({ products }: Props) {
     <section className="planner-panel render-panel">
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
       <div className="product-image-upload">
-        <div><b>Product image</b><p>Upload a product image you have permission to use. It will appear in all five scenes and is not saved to the product record.</p></div>
+        <div><b>Product image</b><p>A single permitted product photo is enough. PICKSY applies alternating slow zoom and movement across the scenes; five separate images are not required. The photo is used only for this render and is not saved to the product record.</p></div>
         <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload product image" onChange={e => { const file = e.target.files?.[0] ?? null; if (file && file.size > 8 * 1024 * 1024) { setRenderError("Image must be 8 MB or smaller."); e.target.value = ""; return; } setRenderError(""); setProductImage(file); setProductImageUrl(file ? URL.createObjectURL(file) : ""); setVideoUrl(""); }} />
         {productImageUrl && <div className="product-image-preview"><img src={productImageUrl} alt="Selected product" /><button className="secondary" type="button" onClick={() => { setProductImage(null); setProductImageUrl(""); setVideoUrl(""); }}>Remove image</button></div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Render MP4 creates a 30-second vertical draft. If an image is selected, it appears in each scene. Voice audio is not included yet.</p>}
+      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical photo-style draft with slow zoom, movement, scene fades and captions. One product photo is enough; without one, the existing graphic backgrounds are used. Voice audio is not included yet.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;
