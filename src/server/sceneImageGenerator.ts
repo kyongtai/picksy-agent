@@ -49,16 +49,19 @@ export async function generateSceneImage(input: unknown) {
         init_images: [imageMatch[2]],
         denoising_strength: 0.35,
         seed: -1,
-        steps: 24,
+        steps: 16,
         width: 768,
         height: 1344,
         cfg_scale: 5
       }),
-      signal: AbortSignal.timeout(240000)
+      signal: AbortSignal.timeout(600000)
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "connection failed";
-    throw new Error("Cannot reach Draw Things image-to-image API at 127.0.0.1:7860. Keep Draw Things open and enable its HTTP API server. " + message);
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error("Draw Things image generation exceeded the 10-minute limit. The API connection is working, but this image took too long to generate. Try again with Draw Things idle.");
+    }
+    const message = error instanceof Error ? error.message : "unknown network error";
+    throw new Error("Could not connect to Draw Things at 127.0.0.1:7860. Check that its HTTP API server is still running. " + message);
   }
   const raw = await response.text();
   if (!response.ok) throw new Error("Draw Things image-to-image returned HTTP " + response.status + ": " + raw.slice(0, 350));
