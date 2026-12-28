@@ -76,14 +76,16 @@ final class StudioController: ObservableObject {
 
     func updateAndStart() {
         let command = """
-        echo '[1/4] 기존 PICKSY 서버 종료'
+        echo '[1/5] 기존 PICKSY 서버 종료'
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
         if [ -n "$PIDS" ]; then kill $PIDS; sleep 2; fi
-        echo '[2/4] GitHub 최신 코드 받기'
+        echo '[2/5] GitHub 최신 코드 받기'
         git pull --ff-only || exit 1
-        echo '[3/4] 빌드 검사'
+        echo '[3/5] 필요한 패키지 설치 및 확인'
+        npm install --no-audit --no-fund || exit 1
+        echo '[4/5] 빌드 검사'
         npm run build || exit 1
-        echo '[4/4] 서버 실행'
+        echo '[5/5] 서버 실행'
         mkdir -p logs
         (nohup npm run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
         sleep 2
