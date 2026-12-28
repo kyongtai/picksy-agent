@@ -19,7 +19,7 @@
 - [x] AI-assisted English script and five-scene storyboard generation (OpenRouter free router; human review required).
 - [ ] Verified product asset management.
 - [ ] Voiceover and caption pipeline.
-- [ ] FFmpeg vertical video renderer.
+- [x] Local FFmpeg vertical MP4 renderer (silent five-scene draft).
 - [ ] Preview, quality checks, and approval queue.
 
 ## Phase 3 — Publishing
