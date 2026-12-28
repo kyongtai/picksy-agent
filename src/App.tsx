@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Activity, ArrowUpRight, Check, ChevronDown, CircleHelp, Clapperboard, ClipboardList, ExternalLink, Filter, LayoutDashboard, Plus, Search, Settings2, Sparkles, Target, Trash2, TrendingUp, X } from "lucide-react";
+import { Activity, ArrowUpRight, Check, ChevronDown, CircleHelp, Clapperboard, ExternalLink, Filter, LayoutDashboard, Plus, Search, Settings2, Sparkles, Target, Trash2, TrendingUp, X } from "lucide-react";
 import { ProductCandidate, scoreLabel, totalScore } from "./types";
 
 const initial: ProductCandidate[] = [
