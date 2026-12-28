@@ -10,11 +10,9 @@ if ! command -v swiftc >/dev/null 2>&1; then
   exit 1
 fi
 
-BUILD_DIR="$(mktemp -d)"
-trap 'rm -rf "$BUILD_DIR"' EXIT
 mkdir -p "$APP/Contents/MacOS"
 
-swiftc -O -framework SwiftUI -framework AppKit \
+swiftc -parse-as-library -O -framework SwiftUI -framework AppKit \
   "$ROOT/macos/PICKSYStudioClient.swift" \
   -o "$APP/Contents/MacOS/PICKSYStudioClient"
 
