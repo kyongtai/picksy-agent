@@ -59,27 +59,56 @@ CRITICAL FACT RULES:
       body: JSON.stringify({
         model: "openrouter/free",
         temperature: 0.55,
-        max_tokens: 2200,
+        max_tokens: 3000,
         messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify(user) }]
       })
     });
+
+    const rawResponse = await response.text();
     if (!response.ok) {
-      const detail = await response.text();
       const status = response.status === 429 ? 429 : response.status === 401 || response.status === 403 ? 502 : 502;
-      return { status, body: { error: response.status === 429 ? "The free AI request limit has been reached. Try again later." : "The AI provider could not complete the request.", detail: detail.slice(0, 500) } };
+      return { status, body: { error: response.status === 429 ? "The free AI request limit has been reached. Try again later." : "The AI provider could not complete the request.", detail: rawResponse.slice(0, 500) || `HTTP ${response.status} with an empty response.` } };
     }
-    const data = await response.json() as { choices?: Array<{ message?: { content?: string } }>; model?: string };
-    const content = data.choices?.[0]?.message?.content?.trim() || "";
+    if (!rawResponse.trim()) {
+      return { status: 502, body: { error: "OpenRouter returned an empty response. The free model may be temporarily unavailable; please try again shortly.", detail: `HTTP ${response.status}, empty response body.` } };
+    }
+
+    let data: { choices?: Array<{ message?: { content?: unknown }; finish_reason?: string | null }>; model?: string; error?: { message?: string } };
+    try {
+      data = JSON.parse(rawResponse);
+    } catch {
+      return { status: 502, body: { error: "OpenRouter returned an invalid JSON response.", detail: rawResponse.slice(0, 500) } };
+    }
+    if (data.error?.message) {
+      return { status: 502, body: { error: "OpenRouter reported an error.", detail: data.error.message.slice(0, 500) } };
+    }
+
+    const choice = data.choices?.[0];
+    const rawContent = choice?.message?.content;
+    const content = typeof rawContent === "string"
+      ? rawContent.trim()
+      : Array.isArray(rawContent)
+        ? rawContent.map(part => part && typeof part === "object" && "text" in part ? String((part as {text: unknown}).text) : "").join("").trim()
+        : "";
+    if (!content) {
+      return { status: 502, body: { error: "The AI model returned no script content. Please try again or retry later.", detail: `Model: ${data.model || "unknown"}; finish reason: ${choice?.finish_reason || "not provided"}.` } };
+    }
+
     const json = content.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
-    const parsed = JSON.parse(json) as Partial<GeneratedPlan>;
+    let parsed: Partial<GeneratedPlan>;
+    try {
+      parsed = JSON.parse(json) as Partial<GeneratedPlan>;
+    } catch {
+      return { status: 502, body: { error: choice?.finish_reason === "length" ? "The AI response was cut off before the storyboard was complete. Please try again." : "The AI returned text that was not valid storyboard JSON. Please try again.", detail: content.slice(0, 500) } };
+    }
     const scenes = Array.isArray(parsed.scenes) ? parsed.scenes.slice(0, 5).map((s) => ({
       time: text(s?.time, 30), visual: text(s?.visual, 500), narration: text(s?.narration, 500), onScreen: text(s?.onScreen, 120)
     })) : [];
     if (!text(parsed.title, 180) || !text(parsed.hook, 240) || !text(parsed.script, 5000) || scenes.length !== 5 || scenes.some(s => !s.time || !s.visual || !s.narration || !s.onScreen)) {
-      return { status: 502, body: { error: "The AI returned an incomplete storyboard. Please try again." } };
+      return { status: 502, body: { error: "The AI returned an incomplete storyboard. Please try again.", detail: `Received ${scenes.length} complete scenes.` } };
     }
     return { status: 200, body: { plan: { title: text(parsed.title, 180), hook: text(parsed.hook, 240), script: text(parsed.script, 5000), scenes }, model: data.model || "openrouter/free" } };
   } catch (error) {
-    return { status: 502, body: { error: error instanceof Error ? error.message : "Unexpected AI generation error." } };
+    return { status: 502, body: { error: "The AI request could not be completed.", detail: error instanceof Error ? error.message : "Unexpected AI generation error." } };
   }
 }
