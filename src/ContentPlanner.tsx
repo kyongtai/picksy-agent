@@ -8,27 +8,6 @@ type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
 
-async function createProductReferenceImage(file: File): Promise<string> {
-  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
-    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read the product reference image.")); };
-    image.src = url;
-  });
-  const canvas = document.createElement("canvas");
-  canvas.width = 768;
-  canvas.height = 1344;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Could not prepare the product reference image.");
-  context.fillStyle = "#eeeeee";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  const scale = Math.min(680 / source.width, 1040 / source.height);
-  const width = Math.round(source.width * scale);
-  const height = Math.round(source.height * scale);
-  context.drawImage(source, Math.round((canvas.width - width) / 2), Math.round((canvas.height - height) / 2), width, height);
-  return canvas.toDataURL("image/jpeg", 0.9);
-}
 
 function starterPlan(product: ProductCandidate): Plan {
   const name = product.name.trim() || "[Product name]";
@@ -68,8 +47,10 @@ export default function ContentPlanner({ products }: Props) {
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
-  const [productImage, setProductImage] = useState<File | null>(null);
-  const [productImageUrl, setProductImageUrl] = useState("");
+  const [productReferenceImage, setProductReferenceImage] = useState("");
+  const [referenceGenerating, setReferenceGenerating] = useState(false);
+  const [referenceError, setReferenceError] = useState("");
+  const [listingDetailsAvailable, setListingDetailsAvailable] = useState(false);
   const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);
   const [generatingImages, setGeneratingImages] = useState(false);
   const [imageGenerationError, setImageGenerationError] = useState("");
@@ -85,8 +66,11 @@ export default function ContentPlanner({ products }: Props) {
     setGeneratedModel("");
     setRenderError("");
     setVideoUrl("");
-    setProductImage(null);
-    setProductImageUrl("");
+    setProductReferenceImage("");
+    setReferenceError("");
+    setListingDetailsAvailable(false);
+    setSceneImages([null, null, null, null, null]);
+    setImageGenerationProgress(0);
   }, [product?.id]);
 
   useEffect(() => () => {
@@ -157,8 +141,35 @@ export default function ContentPlanner({ products }: Props) {
       setGenerating(false);
     }
   };
+  const generateReferenceImage = async () => {
+    if (!product || referenceGenerating || generatingImages || rendering) return;
+    setReferenceGenerating(true);
+    setReferenceError("");
+    setProductReferenceImage("");
+    setSceneImages([null, null, null, null, null]);
+    setImageGenerationProgress(0);
+    setVideoUrl("");
+    try {
+      const response = await fetch("/api/generate-product-reference", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: product.name, category: product.category, asin: product.asin, url: product.url, notes: product.notes })
+      });
+      const responseText = await response.text();
+      let data: { image?: string; error?: string; detail?: string; listingDetailsAvailable?: boolean };
+      try { data = JSON.parse(responseText) as typeof data; }
+      catch { data = { error: "The reference image generator returned an invalid response." }; }
+      if (!response.ok || !data.image) throw new Error(data.detail || data.error || "Reference image generation failed.");
+      setProductReferenceImage(data.image);
+      setListingDetailsAvailable(Boolean(data.listingDetailsAvailable));
+    } catch (error) {
+      setReferenceError(error instanceof Error ? error.message : "Reference image generation failed.");
+    } finally {
+      setReferenceGenerating(false);
+    }
+  };
   const generateSceneImages = async () => {
-    if (!product || !plan || !saved || !productImage || generatingImages || plan.scenes.length !== 5) return;
+    if (!product || !plan || !saved || !productReferenceImage || generatingImages || plan.scenes.length !== 5) return;
     setGeneratingImages(true);
     setImageGenerationError("");
     setImageGenerationProgress(0);
@@ -173,7 +184,7 @@ export default function ContentPlanner({ products }: Props) {
         const response = await fetch("/api/generate-scene-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productName: product.name, category: product.category, productImage: productReference, sceneNumber: i + 1, scene: plan.scenes[i] })
+          body: JSON.stringify({ productName: product.name, category: product.category, productImage: productReferenceImage, sceneNumber: i + 1, scene: plan.scenes[i] })
         });
         const responseText = await response.text();
         let data: { image?: string; error?: string; detail?: string };
@@ -212,16 +223,10 @@ export default function ContentPlanner({ products }: Props) {
     setRenderError("");
     setVideoUrl("");
     try {
-      const imageData = productImage ? await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the product image."));
-        reader.onerror = () => reject(new Error("Could not read the product image."));
-        reader.readAsDataURL(productImage);
-      }) : undefined;
       const response = await fetch("/api/render-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, productImage: imageData, sceneImages })
+        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, productImage: productReferenceImage || undefined, sceneImages })
       });
       if (!response.ok) {
         let message = `Video rendering failed (HTTP ${response.status}).`;
@@ -276,13 +281,15 @@ export default function ContentPlanner({ products }: Props) {
     <section className="planner-panel render-panel">
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
       <div className="product-image-upload">
-        <div><b>01 · Product reference image (required)</b><p>Upload a product photo you have permission to use. Each Draw Things request will use this image as its img2img reference so the product's shape and appearance stay closer to the real item. Amazon listing images are not automatically cleared for video use.</p></div>
-        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload permitted product reference image" onChange={e => { const file = e.target.files?.[0] ?? null; if (file && file.size > 8 * 1024 * 1024) { setRenderError("Image must be 8 MB or smaller."); e.target.value = ""; return; } setRenderError(""); setProductImage(file); setProductImageUrl(file ? URL.createObjectURL(file) : ""); setSceneImages([null, null, null, null, null]); setImageGenerationProgress(0); setVideoUrl(""); }} />
-        {productImageUrl && <div className="product-image-preview"><img src={productImageUrl} alt="Selected product reference" /><button className="secondary" type="button" onClick={() => { setProductImage(null); setProductImageUrl(""); setSceneImages([null, null, null, null, null]); setImageGenerationProgress(0); setVideoUrl(""); }}>Remove image</button></div>}
+        <div><b>01 · AI product reference image</b><p>Use the Amazon Listing URL and saved product details to create a new studio-style reference image with Draw Things. No manual image upload is needed. Keep Draw Things open with its HTTP API server enabled on port 7860.</p></div>
+        <button className="primary" type="button" onClick={generateReferenceImage} disabled={referenceGenerating || generatingImages || rendering || !product.url}><WandSparkles size={14}/>{referenceGenerating ? "Creating reference…" : productReferenceImage ? "Regenerate reference image" : "Create product reference image"}</button>
+        {referenceGenerating && <div className="planner-loading"><LoaderCircle size={16}/> Reading listing details and generating the product reference image…</div>}
+        {referenceError && <div className="planner-error" role="alert">{referenceError}</div>}
+        {productReferenceImage && <div className="product-image-preview"><img src={productReferenceImage} alt="AI-generated product reference" /><span>{listingDetailsAvailable ? "Listing page details were retrieved." : "Listing page details were unavailable; using saved product information."}</span></div>}
       </div>
       <div className="product-image-upload">
-        <div><b>02 · Generate five scene images</b><p>Draw Things uses image-to-image with the uploaded product reference and each storyboard scene description. Keep Draw Things open with its HTTP API server enabled on port 7860. Images remain temporary and are not saved to the product record.</p></div>
-        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || !productImage || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
+        <div><b>02 · Generate five scene images</b><p>Draw Things uses the AI-generated product reference and each storyboard scene description with image-to-image. All five scenes are generated sequentially from one click. The reference and scene images remain temporary and are not saved to the product record.</p></div>
+        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || !productReferenceImage || generatingImages || rendering || referenceGenerating}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
         {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is generating the current scene using the product reference. Keep this page open.</p></div>}
         {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
         {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
