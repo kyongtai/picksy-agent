@@ -1,0 +1,90 @@
+import { useEffect, useMemo, useState } from "react";
+import { Check, Copy, FileText, RotateCcw, Save, WandSparkles } from "lucide-react";
+import type { ProductCandidate } from "./types";
+
+type Scene = { time: string; visual: string; narration: string; onScreen: string };
+type Plan = { title: string; hook: string; script: string; scenes: Scene[]; updatedAt: string };
+type Props = { products: ProductCandidate[] };
+
+const storageKey = "picksy-content-plans";
+
+function starterPlan(product: ProductCandidate): Plan {
+  const name = product.name.trim() || "[Product name]";
+  return {
+    title: name + " | A smarter everyday find",
+    hook: "Could this make an everyday task a little easier?",
+    script: [
+      "Could this make an everyday task a little easier?",
+      "Meet " + name + ".",
+      "[Add one specific product feature here only after verifying it from a reliable source.]",
+      "[Explain the practical use case without claiming personal experience.]",
+      "Check the product details and decide if it fits your needs."
+    ].join("\n\n"),
+    scenes: [
+      { time: "0–3s", visual: "Show the verified product image. Start with a tight crop and a clear subject.", narration: "Could this make an everyday task a little easier?", onScreen: "A useful everyday find?" },
+      { time: "3–7s", visual: "Show the full product image; keep its real appearance unchanged.", narration: "Meet " + name + ".", onScreen: name },
+      { time: "7–15s", visual: "Show a close-up of a documented feature. Use only an asset whose usage rights are confirmed.", narration: "[Insert a sourced, verified product feature.]", onScreen: "[Verified feature]" },
+      { time: "15–25s", visual: "Show a realistic use-case image or licensed product media. Do not imply personal testing.", narration: "[Describe who may find this useful and why, based on verified facts.]", onScreen: "[Practical use case]" },
+      { time: "25–30s", visual: "Return to the product image with a simple end card.", narration: "Check the product details and decide if it fits your needs.", onScreen: "Product details in description · Affiliate link disclosure" }
+    ],
+    updatedAt: new Date().toISOString()
+  };
+}
+
+export default function ContentPlanner({ products }: Props) {
+  const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted"), [products]);
+  const [productId, setProductId] = useState(eligible[0]?.id ?? "");
+  const product = eligible.find(p => p.id === productId) ?? eligible[0];
+  const [plans, setPlans] = useState<Record<string, Plan>>(() => {
+    try { return JSON.parse(localStorage.getItem(storageKey) || "{}"); } catch { return {}; }
+  });
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (!product) { setPlan(null); return; }
+    setProductId(product.id);
+    setPlan(plans[product.id] ?? starterPlan(product));
+    setSaved(Boolean(plans[product.id]));
+  }, [product?.id]);
+
+  const update = (patch: Partial<Plan>) => {
+    setPlan(current => current ? { ...current, ...patch } : current);
+    setSaved(false);
+  };
+  const save = () => {
+    if (!product || !plan) return;
+    const next = { ...plans, [product.id]: { ...plan, updatedAt: new Date().toISOString() } };
+    setPlans(next);
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    setSaved(true);
+  };
+  const reset = () => { if (product) { setPlan(starterPlan(product)); setSaved(false); } };
+  const copyScript = async () => {
+    if (plan) await navigator.clipboard.writeText(plan.script);
+  };
+
+  if (!eligible.length) return <div className="empty-state"><div className="empty-icon"><FileText/></div><div className="eyebrow">CONTENT PLANNING</div><h1>No shortlisted products yet.</h1><p>Complete the product review and shortlist a candidate in Discover. It will appear here for script and scene planning.</p><span>WAITING FOR SHORTLIST</span></div>;
+  if (!product || !plan) return null;
+
+  const updateScene = (index: number, patch: Partial<Scene>) => {
+    update({ scenes: plan.scenes.map((scene, i) => i === index ? { ...scene, ...patch } : scene) });
+  };
+
+  return <div className="planner">
+    <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Draft an English script and a scene-by-scene production brief.</p></div><div className="planner-actions"><button className="secondary" onClick={reset}><RotateCcw size={15}/> Reset draft</button><button className="primary" onClick={save}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button></div></div>
+    <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+    <div className="planner-grid">
+      <section className="planner-panel"><div className="planner-panel-head"><div><span>01 · VIDEO CONCEPT</span><h2>Creative direction</h2></div><WandSparkles size={18}/></div>
+        <label>Working title<input value={plan.title} onChange={e => update({title:e.target.value})}/></label>
+        <label>Opening hook<input value={plan.hook} onChange={e => update({hook:e.target.value})}/></label>
+        <label>English voiceover script<textarea className="script-area" value={plan.script} onChange={e => update({script:e.target.value})}/></label>
+        <div className="planner-foot"><span>Draft only · Verify every factual product claim before approval.</span><button className="secondary" onClick={copyScript}><Copy size={14}/> Copy script</button></div>
+      </section>
+      <section className="planner-panel"><div className="planner-panel-head"><div><span>02 · STORYBOARD</span><h2>Scene breakdown</h2></div><span className="scene-count">5 SCENES · ~30 SEC</span></div>
+        <div className="scene-list">{plan.scenes.map((scene, i) => <article className="scene-card" key={i}><div className="scene-number">{String(i+1).padStart(2,"0")}</div><div className="scene-fields"><div className="scene-meta"><b>Scene {i+1}</b><input aria-label={`Scene ${i+1} timing`} value={scene.time} onChange={e=>updateScene(i,{time:e.target.value})}/></div><label>Visual direction<textarea value={scene.visual} onChange={e=>updateScene(i,{visual:e.target.value})}/></label><label>Voiceover<textarea value={scene.narration} onChange={e=>updateScene(i,{narration:e.target.value})}/></label><label>On-screen text<input value={scene.onScreen} onChange={e=>updateScene(i,{onScreen:e.target.value})}/></label></div></article>)}</div>
+      </section>
+    </div>
+    <div className="planner-warning"><Check size={16}/><span><b>Human review required.</b> This is a starter draft, not AI-verified research or a finished video. Replace bracketed notes with sourced facts, confirm asset rights, and approve the script before production.</span></div>
+  </div>;
+}
