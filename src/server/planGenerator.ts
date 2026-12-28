@@ -57,9 +57,10 @@ CRITICAL FACT RULES:
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "HTTP-Referer": "https://picksy-studio.vercel.app", "X-Title": "PICKSY Studio" },
       body: JSON.stringify({
-        model: "openrouter/free",
+        model: "google/gemma-4-31b-it:free",
         temperature: 0.55,
-        max_tokens: 3000,
+        max_tokens: 4000,
+        response_format: { type: "json_object" },
         messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify(user) }]
       })
     });
@@ -107,7 +108,7 @@ CRITICAL FACT RULES:
     if (!text(parsed.title, 180) || !text(parsed.hook, 240) || !text(parsed.script, 5000) || scenes.length !== 5 || scenes.some(s => !s.time || !s.visual || !s.narration || !s.onScreen)) {
       return { status: 502, body: { error: "The AI returned an incomplete storyboard. Please try again.", detail: `Received ${scenes.length} complete scenes.` } };
     }
-    return { status: 200, body: { plan: { title: text(parsed.title, 180), hook: text(parsed.hook, 240), script: text(parsed.script, 5000), scenes }, model: data.model || "openrouter/free" } };
+    return { status: 200, body: { plan: { title: text(parsed.title, 180), hook: text(parsed.hook, 240), script: text(parsed.script, 5000), scenes }, model: data.model || "google/gemma-4-31b-it:free" } };
   } catch (error) {
     return { status: 502, body: { error: "The AI request could not be completed.", detail: error instanceof Error ? error.message : "Unexpected AI generation error." } };
   }
