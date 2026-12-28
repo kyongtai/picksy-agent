@@ -47,7 +47,7 @@ export default function ContentPlanner({ products }: Props) {
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [productImage, setProductImage] = useState<File | null>(null);
-  const [productImageUrl, setProductImageUrl] = useState("");
+  const [productImageUrl, setProductImageUrl] = useState("");\n  const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);\n  const [generatingImages, setGeneratingImages] = useState(false);\n  const [imageGenerationError, setImageGenerationError] = useState("");\n  const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
@@ -130,6 +130,51 @@ export default function ContentPlanner({ products }: Props) {
       setGenerating(false);
     }
   };
+  const generateSceneImages = async () => {
+    if (!product || !plan || generatingImages || plan.scenes.length !== 5) return;
+    setGeneratingImages(true);
+    setImageGenerationError("");
+    setImageGenerationProgress(0);
+    setSceneImages([null, null, null, null, null]);
+    setVideoUrl("");
+    try {
+      const generated: Array<string | null> = [null, null, null, null, null];
+      for (let i = 0; i < 5; i++) {
+        const response = await fetch("/api/generate-scene-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] })
+        });
+        const responseText = await response.text();
+        let data: { image?: string; error?: string; detail?: string };
+        try { data = JSON.parse(responseText) as typeof data; }
+        catch { data = { error: "The image generator returned an invalid response." }; }
+        if (!response.ok || !data.image) throw new Error(`Scene ${i + 1}: ${data.detail || data.error || "Image generation failed."}`);
+        const compressed = await new Promise<string>((resolve, reject) => {
+          const image = new Image();
+          image.onload = () => {
+            const canvas = document.createElement("canvas");
+            const scale = Math.min(1, 900 / image.width);
+            canvas.width = Math.round(image.width * scale);
+            canvas.height = Math.round(image.height * scale);
+            const context = canvas.getContext("2d");
+            if (!context) { reject(new Error("Could not prepare generated image.")); return; }
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.82));
+          };
+          image.onerror = () => reject(new Error("Could not process generated scene image."));
+          image.src = data.image!;
+        });
+        generated[i] = compressed;
+        setSceneImages([...generated]);
+        setImageGenerationProgress(i + 1);
+      }
+    } catch (error) {
+      setImageGenerationError(error instanceof Error ? error.message : "Scene image generation failed.");
+    } finally {
+      setGeneratingImages(false);
+    }
+  };
   const renderVideo = async () => {
     if (!product || !plan || !saved || rendering) return;
     setRendering(true);
@@ -145,7 +190,7 @@ export default function ContentPlanner({ products }: Props) {
       const response = await fetch("/api/render-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, productImage: imageData })
+        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, productImage: imageData, sceneImages })
       });
       if (!response.ok) {
         let message = `Video rendering failed (HTTP ${response.status}).`;
@@ -200,12 +245,18 @@ export default function ContentPlanner({ products }: Props) {
     <section className="planner-panel render-panel">
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
       <div className="product-image-upload">
-        <div><b>Product image</b><p>A single permitted product photo is enough. PICKSY applies alternating slow zoom and movement across the scenes; five separate images are not required. The photo is used only for this render and is not saved to the product record.</p></div>
-        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload product image" onChange={e => { const file = e.target.files?.[0] ?? null; if (file && file.size > 8 * 1024 * 1024) { setRenderError("Image must be 8 MB or smaller."); e.target.value = ""; return; } setRenderError(""); setProductImage(file); setProductImageUrl(file ? URL.createObjectURL(file) : ""); setVideoUrl(""); }} />
+        <div><b>Scene images · AI generation</b><p>Generate five separate images from the five storyboard visual directions. This runs locally through Draw Things on your Mac; open the app and enable its HTTP API server on port 7860 first. Generated images are temporary and are not saved to the product record.</p></div>
+        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
+        {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
+        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
+      </div>
+      <div className="product-image-upload">
+        <div><b>Optional licensed product photo</b><p>Use only a photo you have permission to include. It fills any scene without a generated image and is not saved to the product record.</p></div>
+        <input type="file" accept="image/png,image/jpeg,image/webp" aria-label="Upload permitted product image" onChange={e => { const file = e.target.files?.[0] ?? null; if (file && file.size > 8 * 1024 * 1024) { setRenderError("Image must be 8 MB or smaller."); e.target.value = ""; return; } setRenderError(""); setProductImage(file); setProductImageUrl(file ? URL.createObjectURL(file) : ""); setVideoUrl(""); }} />
         {productImageUrl && <div className="product-image-preview"><img src={productImageUrl} alt="Selected product" /><button className="secondary" type="button" onClick={() => { setProductImage(null); setProductImageUrl(""); setVideoUrl(""); }}>Remove image</button></div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical photo-style draft with slow zoom, movement, scene fades and captions. One product photo is enough; without one, the existing graphic backgrounds are used. Voice audio is not included yet.</p>}
+      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft with separate scene images, slow zoom, scene fades and captions. Generated scene images take priority; a permitted product photo fills any missing scene. Voice audio is not included yet.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;
