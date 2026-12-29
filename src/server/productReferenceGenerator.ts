@@ -38,12 +38,15 @@ export async function generateProductReferenceImage(raw: unknown) {
   const listingDetails = await readListing(url);
   const productContext = [name, category, asin, listingDetails, notes].filter(Boolean).join("\n").slice(0, 3500);
   const prompt = [
-    "Create one highly realistic, clean studio product reference photograph, portrait 9:16.",
-    "The only subject is the exact consumer product described below. Reconstruct a plausible faithful product appearance from the listing title and factual details. Prioritize recognizable overall silhouette, proportions, color, material appearance, controls and included parts only when explicitly described. Do not add features, accessories, labels, logos, text or claims that are not supported by the description.",
-    "Show the entire product centered, large and unobstructed, at a three-quarter front angle, on a simple light neutral seamless studio background. Soft even commercial product photography lighting, sharp focus, realistic materials, no people, no hands, no packaging, no collage.",
-    "Product listing information:\n" + productContext,
-    "This image is a reusable visual reference for consistent scenes. Make one coherent product, not a concept design or stylized illustration."
-  ].join("\n\n");
+    "TASK: Recreate the real retail product described in the Amazon listing as faithfully as possible. This is a product-identity reproduction task, NOT a redesign or a new product concept.",
+    "Create one photorealistic commercial studio product photograph in portrait 9:16. The product must remain immediately recognizable as the exact listed model.",
+    "Match the product's defining appearance as closely as the available listing information allows: overall silhouette, dimensions and proportions, body geometry, color, finish, material appearance, component layout, openings, seams, buttons, switches, knobs, handles, lids, feet, cables and accessories. Preserve the number, shape, relative size and exact placement of visible parts whenever described. Do not substitute a generic product from the same category.",
+    "Do not beautify, modernize, simplify, stylize, redesign, or creatively reinterpret the product. Do not change its shape, proportions, color scheme, construction, or arrangement of parts. Do not invent features, accessories, controls, certifications, performance details, or product claims.",
+    "Reproduce visible branding, labels, and printed markings only when their exact appearance or wording is explicitly available in the listing information. Never invent or approximate unreadable brand text.",
+    "Show one complete product, large and unobstructed, from a clear three-quarter front view on a plain light neutral studio background. Use realistic materials, accurate edges and soft commercial product lighting. No people, hands, packaging, props, extra objects, collage, decorative graphics, or watermark.",
+    "Amazon listing information (use this as the factual source of truth):\\n" + productContext,
+    "The result will be used as the master visual reference for five consistent video scenes. Product identity and fidelity are more important than artistic creativity."
+  ].join("\\n\\n");
 
   let response: Response;
   try {
