@@ -7,70 +7,29 @@ type Plan = { title: string; hook: string; script: string; scenes: Scene[]; upda
 type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
-const referenceDbName = "picksy-local-assets";
-const referenceStoreName = "product-references";
-
-function openReferenceDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(referenceDbName, 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(referenceStoreName)) db.createObjectStore(referenceStoreName, { keyPath: "productId" });
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error("Could not open local image storage."));
-  });
-}
-
-async function readProductReference(productId: string): Promise<{ image: string; listingDetailsAvailable: boolean } | null> {
-  const db = await openReferenceDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(referenceStoreName, "readonly");
-    const request = tx.objectStore(referenceStoreName).get(productId);
-    request.onsuccess = () => {
-      const record = request.result as { image?: string; listingDetailsAvailable?: boolean } | undefined;
-      resolve(record?.image ? { image: record.image, listingDetailsAvailable: Boolean(record.listingDetailsAvailable) } : null);
-      db.close();
-    };
-    request.onerror = () => { db.close(); reject(request.error || new Error("Could not read the saved product reference.")); };
-  });
-}
-
-async function writeProductReference(productId: string, image: string, listingDetailsAvailable: boolean): Promise<void> {
-  const db = await openReferenceDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(referenceStoreName, "readwrite");
-    tx.objectStore(referenceStoreName).put({ productId, image, listingDetailsAvailable, updatedAt: new Date().toISOString() });
-    tx.oncomplete = () => { db.close(); resolve(); };
-    tx.onerror = () => { db.close(); reject(tx.error || new Error("Could not save the product reference locally.")); };
-    tx.onabort = () => { db.close(); reject(tx.error || new Error("Saving the product reference was interrupted.")); };
-  });
-}
-
-
-
 function starterPlan(product: ProductCandidate): Plan {
   const name = product.name.trim() || "[Product name]";
+  const category = product.category.trim() || "everyday product";
   return {
-    title: name + " | A smarter everyday find",
-    hook: "Could this make an everyday task a little easier?",
+    title: name + " | A better way to handle an everyday frustration",
+    hook: "Still dealing with the usual frustrations of " + category + "?",
     script: [
-      "Could this make an everyday task a little easier?",
-      "Meet " + name + ".",
-      "[Add one specific product feature here only after verifying it from a reliable source.]",
-      "[Explain the practical use case without claiming personal experience.]",
-      "Check the product details and decide if it fits your needs."
-    ].join("\n\n"),
+      "Still dealing with the usual frustrations of " + category + "?",
+      "Some basic options can make everyday use more frustrating than it needs to be.",
+      "A better choice should address that specific problem with a useful, documented feature.",
+      "[VERIFY PRODUCT DETAIL: connect one sourced advantage of " + name + " to the problem.]",
+      "Use this instead. Check the product details through the link."
+    ].join("\\n\\n"),
     scenes: [
-      { time: "0–3s", visual: "Show the verified product image. Start with a tight crop and a clear subject.", narration: "Could this make an everyday task a little easier?", onScreen: "A useful everyday find?" },
-      { time: "3–7s", visual: "Show the full product image; keep its real appearance unchanged.", narration: "Meet " + name + ".", onScreen: name },
-      { time: "7–15s", visual: "Show a close-up of a documented feature. Use only an asset whose usage rights are confirmed.", narration: "[Insert a sourced, verified product feature.]", onScreen: "[Verified feature]" },
-      { time: "15–25s", visual: "Show a realistic use-case image or licensed product media. Do not imply personal testing.", narration: "[Describe who may find this useful and why, based on verified facts.]", onScreen: "[Practical use case]" },
-      { time: "25–30s", visual: "Return to the product image with a simple end card.", narration: "Check the product details and decide if it fits your needs.", onScreen: "Product details in description · Affiliate link disclosure" }
+      { time: "0–4s", visual: "Generic category-related everyday frustration; no branded or linked product shown.", narration: "Still dealing with the usual frustrations of " + category + "?", onScreen: "A common frustration?" },
+      { time: "4–9s", visual: "Illustrative close-up of a generic basic option causing the stated inconvenience.", narration: "Some basic options can make everyday use more frustrating than it needs to be.", onScreen: "The usual trade-off" },
+      { time: "9–15s", visual: "Show the practical buying criterion that would solve this category-level problem.", narration: "A better choice should address that specific problem with a useful feature.", onScreen: "Look for a better feature" },
+      { time: "15–24s", visual: "Generic lifestyle scene that communicates the documented benefit; do not depict the linked item.", narration: "[VERIFY PRODUCT DETAIL: explain one sourced advantage and how it addresses the problem.]", onScreen: "[Verified advantage]" },
+      { time: "24–30s", visual: "Clean category-themed end card; no product image or brand imitation.", narration: "Use this instead. Check the product details through the link.", onScreen: "Use This Instead · #ad" }
     ],
     updatedAt: new Date().toISOString()
   };
-}
+
 
 export default function ContentPlanner({ products }: Props) {
   const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted"), [products]);
@@ -87,10 +46,6 @@ export default function ContentPlanner({ products }: Props) {
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
-  const [productReferenceImage, setProductReferenceImage] = useState("");
-  const [referenceGenerating, setReferenceGenerating] = useState(false);
-  const [referenceError, setReferenceError] = useState("");
-  const [listingDetailsAvailable, setListingDetailsAvailable] = useState(false);
   const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);
   const [generatingImages, setGeneratingImages] = useState(false);
   const [imageGenerationError, setImageGenerationError] = useState("");
@@ -108,18 +63,6 @@ export default function ContentPlanner({ products }: Props) {
     setGeneratedModel("");
     setRenderError("");
     setVideoUrl("");
-    setProductReferenceImage("");
-    setReferenceError("");
-    setListingDetailsAvailable(false);
-    let active = true;
-    readProductReference(product.id).then(reference => {
-      if (!active || !reference) return;
-      setProductReferenceImage(reference.image);
-      setListingDetailsAvailable(reference.listingDetailsAvailable);
-    }).catch(error => {
-      if (active) setReferenceError(error instanceof Error ? error.message : "Could not restore the saved reference image.");
-    });
-    return () => { active = false; };
     setSceneImages([null, null, null, null, null]);
     setImageGenerationProgress(0);
   }, [product?.id]);
@@ -192,36 +135,8 @@ export default function ContentPlanner({ products }: Props) {
       setGenerating(false);
     }
   };
-  const generateReferenceImage = async () => {
-    if (!product || referenceGenerating || generatingImages || rendering) return;
-    setReferenceGenerating(true);
-    setReferenceError("");
-    setProductReferenceImage("");
-    setSceneImages([null, null, null, null, null]);
-    setImageGenerationProgress(0);
-    setVideoUrl("");
-    try {
-      const response = await fetch("/api/generate-product-reference", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: product.name, category: product.category, asin: product.asin, url: product.url, notes: product.notes })
-      });
-      const responseText = await response.text();
-      let data: { image?: string; error?: string; detail?: string; listingDetailsAvailable?: boolean };
-      try { data = JSON.parse(responseText) as typeof data; }
-      catch { data = { error: "The reference image generator returned an invalid response." }; }
-      if (!response.ok || !data.image) throw new Error(data.detail || data.error || "Reference image generation failed.");
-      await writeProductReference(product.id, data.image, Boolean(data.listingDetailsAvailable));
-      setProductReferenceImage(data.image);
-      setListingDetailsAvailable(Boolean(data.listingDetailsAvailable));
-    } catch (error) {
-      setReferenceError(error instanceof Error ? error.message : "Reference image generation failed.");
-    } finally {
-      setReferenceGenerating(false);
-    }
-  };
   const generateSceneImages = async () => {
-    if (!product || !plan || !saved || !productReferenceImage || generatingImages || plan.scenes.length !== 5) return;
+    if (!product || !plan || !saved || generatingImages || plan.scenes.length !== 5) return;
     setGeneratingImages(true);
     setImageGenerationError("");
     setImageGenerationProgress(0);
@@ -235,7 +150,7 @@ export default function ContentPlanner({ products }: Props) {
         const response = await fetch("/api/generate-scene-image", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productName: product.name, category: product.category, productImage: productReferenceImage, sceneNumber: i + 1, scene: plan.scenes[i] })
+          body: JSON.stringify({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] })
         });
         const responseText = await response.text();
         let data: { image?: string; error?: string; detail?: string };
@@ -277,7 +192,7 @@ export default function ContentPlanner({ products }: Props) {
       const response = await fetch("/api/render-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, productImage: productReferenceImage || undefined, sceneImages })
+        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, sceneImages })
       });
       if (!response.ok) {
         let message = `Video rendering failed (HTTP ${response.status}).`;
@@ -332,19 +247,15 @@ export default function ContentPlanner({ products }: Props) {
     <section className="planner-panel render-panel">
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
       <div className="product-image-upload">
-        <div><b>01 · AI product reference image</b><p>Use the Amazon Listing URL and saved product details to create a new studio-style reference image with Draw Things. No manual image upload is needed. Keep Draw Things open with its HTTP API server enabled on port 7860.</p></div>
-        <button className="primary" type="button" onClick={generateReferenceImage} disabled={referenceGenerating || generatingImages || rendering || !product.url}><WandSparkles size={14}/>{referenceGenerating ? "Creating reference…" : productReferenceImage ? "Regenerate reference image" : "Create product reference image"}</button>
-        {referenceGenerating && <div className="planner-loading"><LoaderCircle size={16}/> Reading listing details and generating the product reference image…</div>}
-        {referenceError && <div className="planner-error" role="alert">{referenceError}</div>}
-        {productReferenceImage && <div className="product-image-preview"><img src={productReferenceImage} alt="AI-generated product reference" /><span>{listingDetailsAvailable ? "Listing page details were retrieved." : "Listing page details were unavailable; using saved product information."}</span></div>}
+        <div><b>01 · Illustrative category scenes</b><p>No product reference image is needed. Scene images use generic category-level situations to explain the problem and the benefit; they will not show or imitate the shortlisted product.</p></div>
       </div>
       <div className="product-image-upload">
-        <div><b>02 · Generate five scene images</b><p>Draw Things uses the AI-generated product reference and each storyboard scene description with image-to-image. All five scenes are generated sequentially from one click. The product reference is saved locally in this browser and restored when you reconnect. Scene images remain temporary.</p></div>
-        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || !productReferenceImage || generatingImages || rendering || referenceGenerating}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
-        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is generating the current scene using the product reference. Keep this page open.</p></div>}
+        <div><b>02 · Generate five scene images</b><p>Draw Things creates five distinct text-to-image scenes from the storyboard. The script should focus on verified advantages of the shortlisted item while using category-level problems only as context.</p></div>
+        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
+        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is creating a generic illustrative scene. Keep this page open.</p></div>}
         {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
         {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
-        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
+        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
       {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft with separate scene images, slow zoom, scene fades and captions. Generated scene images take priority; a permitted product photo fills any missing scene. Voice audio is not included yet.</p>}
