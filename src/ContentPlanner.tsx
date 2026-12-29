@@ -18,14 +18,14 @@ function starterPlan(product: ProductCandidate): Plan {
       "Some basic options can make everyday use more frustrating than it needs to be.",
       "A better choice should address that specific problem with a useful, documented feature.",
       "[VERIFY PRODUCT DETAIL: connect one sourced advantage of " + name + " to the problem.]",
-      "Use this instead. Check the product details through the link."
+      "Use this instead. Find the product link on our channel profile."
     ].join("\n\n"),
     scenes: [
       { time: "0–4s", visual: "Generic category-related everyday frustration; no branded or linked product shown.", narration: "Still dealing with the usual frustrations of " + category + "?", onScreen: "A common frustration?" },
       { time: "4–9s", visual: "Illustrative close-up of a generic basic option causing the stated inconvenience.", narration: "Some basic options can make everyday use more frustrating than it needs to be.", onScreen: "The usual trade-off" },
       { time: "9–15s", visual: "Show the practical buying criterion that would solve this category-level problem.", narration: "A better choice should address that specific problem with a useful feature.", onScreen: "Look for a better feature" },
       { time: "15–24s", visual: "Generic lifestyle scene that communicates the documented benefit; do not depict the linked item.", narration: "[VERIFY PRODUCT DETAIL: explain one sourced advantage and how it addresses the problem.]", onScreen: "[Verified advantage]" },
-      { time: "24–30s", visual: "Clean category-themed end card; no product image or brand imitation.", narration: "Use this instead. Check the product details through the link.", onScreen: "Use This Instead · #ad" }
+      { time: "24–30s", visual: "Clean category-themed end card; no product image or brand imitation.", narration: "Use this instead. Find the product link on our channel profile.", onScreen: "Link in Profile · #ad" }
     ],
     updatedAt: new Date().toISOString()
   };
@@ -258,7 +258,7 @@ export default function ContentPlanner({ products }: Props) {
         {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft with separate scene images, slow zoom, scene fades and captions. Generated scene images take priority; a permitted product photo fills any missing scene. Voice audio is not included yet.</p>}
+      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft with separate scene images, slow zoom, scene fades and captions. Generated illustrative category scenes are used; no linked product image is inserted. Voice audio is not included yet.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;
