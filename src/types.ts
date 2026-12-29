@@ -38,7 +38,7 @@ export const emptyVerification: Verification = {
 export const verificationLabels: Record<keyof Verification, string> = {
   listingVerified: "Amazon listing and ASIN verified",
   factsSourced: "Product claims supported by sources",
-  assetRightsVerified: "Product image/media usage rights verified",
+  assetRightsVerified: "Generated scene media rights and sources checked",
   safetyChecked: "Safety, recall and counterfeit risks checked",
   affiliateEligible: "Affiliate eligibility confirmed"
 };
