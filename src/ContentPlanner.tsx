@@ -31,7 +31,6 @@ function starterPlan(product: ProductCandidate): Plan {
   };
 }
 
-}
 export default function ContentPlanner({ products }: Props) {
   const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted"), [products]);
   const [productId, setProductId] = useState(eligible[0]?.id ?? "");
