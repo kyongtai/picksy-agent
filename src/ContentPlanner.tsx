@@ -19,7 +19,7 @@ function starterPlan(product: ProductCandidate): Plan {
       "A better choice should address that specific problem with a useful, documented feature.",
       "[VERIFY PRODUCT DETAIL: connect one sourced advantage of " + name + " to the problem.]",
       "Use this instead. Check the product details through the link."
-    ].join("\\n\\n"),
+    ].join("\n\n"),
     scenes: [
       { time: "0–4s", visual: "Generic category-related everyday frustration; no branded or linked product shown.", narration: "Still dealing with the usual frustrations of " + category + "?", onScreen: "A common frustration?" },
       { time: "4–9s", visual: "Illustrative close-up of a generic basic option causing the stated inconvenience.", narration: "Some basic options can make everyday use more frustrating than it needs to be.", onScreen: "The usual trade-off" },
@@ -31,6 +31,7 @@ function starterPlan(product: ProductCandidate): Plan {
   };
 }
 
+}
 export default function ContentPlanner({ products }: Props) {
   const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted"), [products]);
   const [productId, setProductId] = useState(eligible[0]?.id ?? "");
