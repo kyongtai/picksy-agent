@@ -101,6 +101,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
     }
 
     for (let i = 0; i < 5; i++) {
+      const backgroundInputIndex = inputs.filter(value => value === "-i").length;
       inputs.push("-f", "lavfi", "-i", `color=c=${backgrounds[i]}:s=1080x1920:r=30:d=6`);
       const imagePath = imagePaths[i];
       const imageInputIndex = inputs.filter(value => value === "-i").length;
@@ -121,8 +122,8 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
         ? "zoompan=z='min(zoom+0.00045,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=180:s=760x760:fps=30"
         : "zoompan=z='if(lte(on,1),1.08,max(zoom-0.00045,1.0))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=180:s=760x760:fps=30";
       const base = imagePath
-        ? `[${imageInputIndex}:v]scale=760:760:force_original_aspect_ratio=decrease,pad=760:760:(ow-iw)/2:(oh-ih)/2:color=black@0,${zoom},format=rgba[product${i}];[${i}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
-        : `[${i}:v]`;
+        ? `[${imageInputIndex}:v]scale=760:760:force_original_aspect_ratio=decrease,pad=760:760:(ow-iw)/2:(oh-ih)/2:color=black@0,${zoom},format=rgba[product${i}];[${backgroundInputIndex}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
+        : `[${backgroundInputIndex}:v]`;
 
       filters.push(base +
         `drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,` +
