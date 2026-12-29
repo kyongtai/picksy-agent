@@ -7,6 +7,46 @@ type Plan = { title: string; hook: string; script: string; scenes: Scene[]; upda
 type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
+const referenceDbName = "picksy-local-assets";
+const referenceStoreName = "product-references";
+
+function openReferenceDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(referenceDbName, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(referenceStoreName)) db.createObjectStore(referenceStoreName, { keyPath: "productId" });
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open local image storage."));
+  });
+}
+
+async function readProductReference(productId: string): Promise<{ image: string; listingDetailsAvailable: boolean } | null> {
+  const db = await openReferenceDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(referenceStoreName, "readonly");
+    const request = tx.objectStore(referenceStoreName).get(productId);
+    request.onsuccess = () => {
+      const record = request.result as { image?: string; listingDetailsAvailable?: boolean } | undefined;
+      resolve(record?.image ? { image: record.image, listingDetailsAvailable: Boolean(record.listingDetailsAvailable) } : null);
+      db.close();
+    };
+    request.onerror = () => { db.close(); reject(request.error || new Error("Could not read the saved product reference.")); };
+  });
+}
+
+async function writeProductReference(productId: string, image: string, listingDetailsAvailable: boolean): Promise<void> {
+  const db = await openReferenceDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(referenceStoreName, "readwrite");
+    tx.objectStore(referenceStoreName).put({ productId, image, listingDetailsAvailable, updatedAt: new Date().toISOString() });
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error || new Error("Could not save the product reference locally.")); };
+    tx.onabort = () => { db.close(); reject(tx.error || new Error("Saving the product reference was interrupted.")); };
+  });
+}
+
 
 
 function starterPlan(product: ProductCandidate): Plan {
@@ -71,6 +111,15 @@ export default function ContentPlanner({ products }: Props) {
     setProductReferenceImage("");
     setReferenceError("");
     setListingDetailsAvailable(false);
+    let active = true;
+    readProductReference(product.id).then(reference => {
+      if (!active || !reference) return;
+      setProductReferenceImage(reference.image);
+      setListingDetailsAvailable(reference.listingDetailsAvailable);
+    }).catch(error => {
+      if (active) setReferenceError(error instanceof Error ? error.message : "Could not restore the saved reference image.");
+    });
+    return () => { active = false; };
     setSceneImages([null, null, null, null, null]);
     setImageGenerationProgress(0);
   }, [product?.id]);
@@ -162,6 +211,7 @@ export default function ContentPlanner({ products }: Props) {
       try { data = JSON.parse(responseText) as typeof data; }
       catch { data = { error: "The reference image generator returned an invalid response." }; }
       if (!response.ok || !data.image) throw new Error(data.detail || data.error || "Reference image generation failed.");
+      await writeProductReference(product.id, data.image, Boolean(data.listingDetailsAvailable));
       setProductReferenceImage(data.image);
       setListingDetailsAvailable(Boolean(data.listingDetailsAvailable));
     } catch (error) {
@@ -289,7 +339,7 @@ export default function ContentPlanner({ products }: Props) {
         {productReferenceImage && <div className="product-image-preview"><img src={productReferenceImage} alt="AI-generated product reference" /><span>{listingDetailsAvailable ? "Listing page details were retrieved." : "Listing page details were unavailable; using saved product information."}</span></div>}
       </div>
       <div className="product-image-upload">
-        <div><b>02 · Generate five scene images</b><p>Draw Things uses the AI-generated product reference and each storyboard scene description with image-to-image. All five scenes are generated sequentially from one click. The reference and scene images remain temporary and are not saved to the product record.</p></div>
+        <div><b>02 · Generate five scene images</b><p>Draw Things uses the AI-generated product reference and each storyboard scene description with image-to-image. All five scenes are generated sequentially from one click. The product reference is saved locally in this browser and restored when you reconnect. Scene images remain temporary.</p></div>
         <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || !productReferenceImage || generatingImages || rendering || referenceGenerating}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
         {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is generating the current scene using the product reference. Keep this page open.</p></div>}
         {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
