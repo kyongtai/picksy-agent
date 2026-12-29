@@ -56,6 +56,8 @@ export default function ContentPlanner({ products }: Props) {
   const [imageGenerationError, setImageGenerationError] = useState("");
   const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
   const [imageGenerationScene, setImageGenerationScene] = useState(0);
+  const [conceptOpen, setConceptOpen] = useState(false);
+  const [storyboardOpen, setStoryboardOpen] = useState(false);
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
@@ -266,14 +268,14 @@ export default function ContentPlanner({ products }: Props) {
     {renderError && <div className="planner-error" role="alert"><b>MP4 rendering failed.</b> {renderError}</div>}
     {rendering && <div className="planner-loading"><LoaderCircle size={16}/> Rendering five scenes into a 1080 × 1920 MP4…</div>}
     <div className="planner-grid">
-      <section className="planner-panel"><div className="planner-panel-head"><div><span>01 · VIDEO CONCEPT</span><h2>Creative direction</h2></div><WandSparkles size={18}/></div>
-        <label>Working title<input value={plan.title} onChange={e => update({title:e.target.value})}/></label>
+      <section className={`planner-panel planner-collapsible ${conceptOpen ? "is-open" : ""}`}><button className="planner-panel-head planner-panel-toggle" type="button" aria-expanded={conceptOpen} onClick={() => setConceptOpen(open => !open)}><div><span>01 · VIDEO CONCEPT</span><h2>Creative direction</h2></div><span className="planner-collapse-indicator">{conceptOpen ? "−" : "+"}</span></button>
+        {conceptOpen && <div className="planner-collapsible-content"><label>Working title<input value={plan.title} onChange={e => update({title:e.target.value})}/></label>
         <label>Opening hook<input value={plan.hook} onChange={e => update({hook:e.target.value})}/></label>
         <label>English voiceover script<textarea className="script-area" value={plan.script} onChange={e => update({script:e.target.value})}/></label>
-        <div className="planner-foot"><span>Draft only · Verify every factual product claim before approval.</span><button className="secondary" onClick={copyScript}><Copy size={14}/> Copy script</button></div>
+        <div className="planner-foot"><span>Draft only · Verify every factual product claim before approval.</span><button className="secondary" onClick={copyScript}><Copy size={14}/> Copy script</button></div></div>}
       </section>
-      <section className="planner-panel"><div className="planner-panel-head"><div><span>02 · STORYBOARD</span><h2>Scene breakdown</h2></div><span className="scene-count">5 SCENES · ~30 SEC</span></div>
-        <div className="scene-list">{plan.scenes.map((scene, i) => <article className="scene-card" key={i}><div className="scene-number">{String(i+1).padStart(2,"0")}</div><div className="scene-fields"><div className="scene-meta"><b>Scene {i+1}</b><input aria-label={`Scene ${i+1} timing`} value={scene.time} onChange={e=>updateScene(i,{time:e.target.value})}/></div><label>Visual direction<textarea value={scene.visual} onChange={e=>updateScene(i,{visual:e.target.value})}/></label><label>Voiceover<textarea value={scene.narration} onChange={e=>updateScene(i,{narration:e.target.value})}/></label><label>On-screen text<input value={scene.onScreen} onChange={e=>updateScene(i,{onScreen:e.target.value})}/></label></div></article>)}</div>
+      <section className={`planner-panel planner-collapsible ${storyboardOpen ? "is-open" : ""}`}><button className="planner-panel-head planner-panel-toggle" type="button" aria-expanded={storyboardOpen} onClick={() => setStoryboardOpen(open => !open)}><div><span>02 · STORYBOARD</span><h2>Scene breakdown</h2></div><span className="planner-toggle-right"><span className="scene-count">5 SCENES · ~30 SEC</span><span className="planner-collapse-indicator">{storyboardOpen ? "−" : "+"}</span></span></button>
+        {storyboardOpen && <div className="planner-collapsible-content"><div className="scene-list">{plan.scenes.map((scene, i) => <article className="scene-card" key={i}><div className="scene-number">{String(i+1).padStart(2,"0")}</div><div className="scene-fields"><div className="scene-meta"><b>Scene {i+1}</b><input aria-label={`Scene ${i+1} timing`} value={scene.time} onChange={e=>updateScene(i,{time:e.target.value})}/></div><label>Visual direction<textarea value={scene.visual} onChange={e=>updateScene(i,{visual:e.target.value})}/></label><label>Voiceover<textarea value={scene.narration} onChange={e=>updateScene(i,{narration:e.target.value})}/></label><label>On-screen text<input value={scene.onScreen} onChange={e=>updateScene(i,{onScreen:e.target.value})}/></label></div></article>)}</div>
       </section>
     </div>
     <div className="planner-warning"><Check size={16}/><span><b>Human review required.</b> AI output is a creative draft, not independent fact verification. Use only sourced product claims, confirm asset rights, and approve the script before production.</span></div>
