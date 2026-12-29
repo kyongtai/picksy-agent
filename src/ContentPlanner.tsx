@@ -29,7 +29,7 @@ function starterPlan(product: ProductCandidate): Plan {
     ],
     updatedAt: new Date().toISOString()
   };
-
+}
 
 export default function ContentPlanner({ products }: Props) {
   const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted"), [products]);
