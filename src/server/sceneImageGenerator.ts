@@ -62,7 +62,7 @@ export async function generateSceneImage(input: unknown) {
   catch { throw new Error("Draw Things returned an invalid text-to-image response."); }
   const image = result.images?.[0];
   if (!image || typeof image !== "string") throw new Error("Draw Things did not return an image. Check that a compatible image model is loaded in the app.");
-  const base64 = image.replace(/^data:image\\/\\w+;base64,/, "");
+  const base64 = image.replace(/^data:image\/\w+;base64,/, "");
   if (!/^[A-Za-z0-9+/=]+$/.test(base64) || base64.length > 10_000_000) throw new Error("Generated image is invalid or exceeds the 7 MB limit.");
   return { image: "data:image/png;base64," + base64, sceneNumber: data.sceneNumber ?? 0 };
 }
