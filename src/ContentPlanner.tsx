@@ -43,6 +43,7 @@ export default function ContentPlanner({ products }: Props) {
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [generatedModel, setGeneratedModel] = useState("");
+  const [generationWarning, setGenerationWarning] = useState("");
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -68,6 +69,7 @@ export default function ContentPlanner({ products }: Props) {
     setSaved(Boolean(plans[product.id]));
     setGenerationError("");
     setGeneratedModel("");
+    setGenerationWarning("");
     setRenderError("");
     setVideoUrl("");
     setSceneImages([null, null, null, null, null]);
@@ -107,6 +109,7 @@ export default function ContentPlanner({ products }: Props) {
       setSaved(false);
       setGenerationError("");
       setGeneratedModel("");
+      setGenerationWarning("");
       setRenderError("");
       setVideoUrl("");
       setSceneImages([null, null, null, null, null]);
@@ -126,6 +129,7 @@ export default function ContentPlanner({ products }: Props) {
     setGenerating(true);
     setGenerationError("");
     setGeneratedModel("");
+    setGenerationWarning("");
     setVideoUrl("");
     setRenderError("");
     setSceneImages([null, null, null, null, null]);
@@ -144,7 +148,7 @@ export default function ContentPlanner({ products }: Props) {
         })
       });
       const responseText = await response.text();
-      let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string };
+      let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string; warning?: string };
       try {
         data = responseText.trim()
           ? JSON.parse(responseText) as typeof data
@@ -159,6 +163,7 @@ export default function ContentPlanner({ products }: Props) {
       setPlan({ ...data.plan, updatedAt: new Date().toISOString() });
       setSaved(false);
       setGeneratedModel(data.model || "OpenRouter free model");
+      setGenerationWarning(data.warning || "");
     } catch (error) {
       setGenerationError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
     } finally {
@@ -315,6 +320,7 @@ export default function ContentPlanner({ products }: Props) {
     <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
     {generationError && <div className="planner-error" role="alert"><b>AI generation failed.</b> {generationError}</div>}
     {generatedModel && <div className="planner-generated"><Sparkles size={14}/> Generated with {generatedModel}. Review every product claim before use.</div>}
+    {generationWarning && <div className="planner-error" role="status">{generationWarning}</div>}
     {generating && <div className="planner-loading"><LoaderCircle size={16}/> Creating your English script and five-scene storyboard…</div>}
     {renderError && <div className="planner-error" role="alert"><b>MP4 rendering failed.</b> {renderError}</div>}
     {rendering && <div className="planner-loading"><LoaderCircle size={16}/> Rendering five scenes into a 1080 × 1920 MP4…</div>}
