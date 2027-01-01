@@ -51,6 +51,10 @@ Before using the Wan button:
    - `WAN_COMFYUI_WORKFLOW=/Users/<your-mac-user>/WanStudio/ComfyUI/wan22_api_workflow.json`
    - `WAN_PROMPT_NODE_ID=<positive-prompt-node-id>`
    - Optional: `WAN_PROMPT_INPUT=text`
+   - `WAN_SIZE_NODE_ID=<video-size-node-id>` (recommended for vertical output)
+   - Optional input names: `WAN_VIDEO_WIDTH_INPUT=width`, `WAN_VIDEO_HEIGHT_INPUT=height`, `WAN_VIDEO_LENGTH_INPUT=length`
+
+When the size node is configured, PICKSY sets each scene to 480 × 832 pixels and 49 frames (about 2 seconds at 24 fps).
 
 The service submits one scene at a time, polls ComfyUI history, and stores the resulting local clips under `.picksy-media/`. The Render MP4 action uses those clips when all five are available. Generated clips are local working files and must not be committed.
 
