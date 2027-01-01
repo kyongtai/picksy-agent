@@ -52,6 +52,8 @@ export default function ContentPlanner({ products }: Props) {
   const [wanVideoProgress, setWanVideoProgress] = useState(0);
   const [wanVideoScene, setWanVideoScene] = useState(0);
   const [wanVideoError, setWanVideoError] = useState("");
+  const [wanTestVideoUrl, setWanTestVideoUrl] = useState("");
+  const [generatingWanTest, setGeneratingWanTest] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
   const [imageGenerationError, setImageGenerationError] = useState("");
   const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
@@ -72,6 +74,7 @@ export default function ContentPlanner({ products }: Props) {
     setSceneVideoIds([null, null, null, null, null]);
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
+    setWanTestVideoUrl("");
   }, [product?.id]);
 
   useEffect(() => () => {
@@ -89,6 +92,7 @@ export default function ContentPlanner({ products }: Props) {
     setWanVideoProgress(0);
     setImageGenerationError("");
     setWanVideoError("");
+    setWanTestVideoUrl("");
   };
   const save = () => {
     if (!product || !plan) return;
@@ -111,6 +115,7 @@ export default function ContentPlanner({ products }: Props) {
       setWanVideoProgress(0);
       setImageGenerationError("");
       setWanVideoError("");
+      setWanTestVideoUrl("");
     }
   };
   const copyScript = async () => {
@@ -241,6 +246,29 @@ export default function ContentPlanner({ products }: Props) {
       setWanVideoScene(0);
     }
   };
+  const generateWanTestVideo = async () => {
+    if (!product || !plan || !saved || generatingWanTest || generatingWanVideos || generatingImages || rendering || !plan.scenes[0]) return;
+    setGeneratingWanTest(true);
+    setWanVideoError("");
+    setWanTestVideoUrl("");
+    try {
+      const response = await fetch("/api/generate-scene-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] })
+      });
+      const responseText = await response.text();
+      let data: { mediaId?: string; extension?: string; error?: string; detail?: string };
+      try { data = JSON.parse(responseText) as typeof data; }
+      catch { data = { error: "Wan 2.2 returned an invalid response." }; }
+      if (!response.ok || !data.mediaId) throw new Error(data.detail || data.error || "Wan 2.2 test generation failed.");
+      setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(data.mediaId));
+    } catch (error) {
+      setWanVideoError(error instanceof Error ? error.message : "Wan 2.2 test generation failed.");
+    } finally {
+      setGeneratingWanTest(false);
+    }
+  };
   const renderVideo = async () => {
     if (!product || !plan || !saved || rendering) return;
     setRendering(true);
@@ -316,8 +344,11 @@ export default function ContentPlanner({ products }: Props) {
         {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`Generic illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
       </div>
       <div className="product-image-upload">
-        <div><b>02 · Generate five Wan 2.2 video scenes</b><p>Uses the local ComfyUI server and Wan 2.2 model. Scenes run one at a time. The exported ComfyUI API workflow must be configured first.</p></div>
-        <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : "Generate 5 Wan 2.2 videos"}</button>
+        <div><b>02 · Wan 2.2 local video generation</b><p>먼저 첫 번째 장면만 생성해 결과를 확인합니다. 테스트가 통과한 뒤 5개 장면 전체를 생성하세요.</p></div>
+        <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
+        <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : "Generate 5 Wan 2.2 videos"}</button>
+        {generatingWanTest && <div className="planner-loading"><LoaderCircle size={16}/> 첫 번째 장면을 Wan 2.2로 생성 중입니다. 완료까지 몇 분 걸릴 수 있습니다.</div>}
+        {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
         {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 is rendering locally. A scene can take several minutes. Keep this page open.</p></div>}
         {!generatingWanVideos && wanVideoProgress === 5 && !wanVideoError && <div className="scene-generation-done" role="status">5개 Wan 2.2 영상 생성 완료</div>}
         {wanVideoError && <div className="planner-error" role="alert">{wanVideoError}</div>}
