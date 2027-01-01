@@ -44,17 +44,9 @@ Before using the Wan button:
 
 1. Start ComfyUI locally at `http://127.0.0.1:8188`.
 2. In ComfyUI, load the tested Wan 2.2 TI2V-5B workflow and export it in **API format** (not the normal UI workflow format).
-3. Save the exported JSON somewhere on the Mac, for example `~/WanStudio/ComfyUI/wan22_api_workflow.json`.
-4. Identify the positive prompt text-encoder node ID in that API JSON. Its input is normally named `text`.
-5. Add these settings to the local environment used to start PICKSY (do not add them to Git):
-   - `WAN_COMFYUI_URL=http://127.0.0.1:8188`
-   - `WAN_COMFYUI_WORKFLOW=/Users/<your-mac-user>/WanStudio/ComfyUI/wan22_api_workflow.json`
-   - `WAN_PROMPT_NODE_ID=<positive-prompt-node-id>`
-   - Optional: `WAN_PROMPT_INPUT=text`
-   - `WAN_SIZE_NODE_ID=<video-size-node-id>` (recommended for vertical output)
-   - Optional input names: `WAN_VIDEO_WIDTH_INPUT=width`, `WAN_VIDEO_HEIGHT_INPUT=height`, `WAN_VIDEO_LENGTH_INPUT=length`
-
-When the size node is configured, PICKSY sets each scene to 480 × 832 pixels and 49 frames (about 2 seconds at 24 fps).
+3. Save the exported JSON as `~/WanStudio/ComfyUI/wan22_api_workflow.json`.
+4. The supplied workflow uses positive prompt node `6` and video-size node `55`; PICKSY is configured with those defaults. The app replaces the positive prompt and sets portrait output to 480 × 832 pixels, 49 frames (about 2 seconds at 24 fps).
+5. The only required local setting is the workflow file path if you save it elsewhere: `WAN_COMFYUI_WORKFLOW=/absolute/path/to/wan22_api_workflow.json`. The default is `~/WanStudio/ComfyUI/wan22_api_workflow.json`. ComfyUI defaults to `http://127.0.0.1:8188`. Do not commit local settings or generated media.
 
 The service submits one scene at a time, polls ComfyUI history, and stores the resulting local clips under `.picksy-media/`. The Render MP4 action uses those clips when all five are available. Generated clips are local working files and must not be committed.
 
