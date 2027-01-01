@@ -121,7 +121,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       const imagePath = imagePaths[i];
       const videoPath = videoPaths[i];
       const videoInputIndex = inputs.filter(value => value === "-i").length;
-      if (videoPath) inputs.push("-i", videoPath);
+      if (videoPath) inputs.push("-stream_loop", "-1", "-i", videoPath);
       const imageInputIndex = inputs.filter(value => value === "-i").length;
       if (!videoPath && imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
 
