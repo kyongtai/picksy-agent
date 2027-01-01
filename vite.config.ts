@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { generateContentPlan } from "./src/server/planGenerator";
 import { renderShortVideo } from "./src/server/videoRenderer";
 import { generateSceneImage } from "./src/server/sceneImageGenerator";
-import { generateWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
+import { generateWanSceneVideo, readWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
 import { generateProductReferenceImage } from "./src/server/productReferenceGenerator";
 
 export default defineConfig(({ mode }) => {
@@ -227,6 +227,27 @@ export default defineConfig(({ mode }) => {
                 }));
               }
             });
+          });
+
+          server.middlewares.use("/api/wan-scene-video/", async (req, res) => {
+            if (req.method !== "GET") {
+              res.statusCode = 405;
+              res.end("Method not allowed.");
+              return;
+            }
+            const mediaId = (req.url || "").split("?")[0].replace(/^\\//, "");
+            try {
+              const video = await readWanSceneVideo(mediaId);
+              res.statusCode = 200;
+              res.setHeader("Content-Type", video.extension === "webm" ? "video/webm" : "video/mp4");
+              res.setHeader("Content-Length", String(video.bytes.length));
+              res.setHeader("Cache-Control", "no-store");
+              res.end(video.bytes);
+            } catch (error) {
+              res.statusCode = 404;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: error instanceof Error ? error.message : "Video not found." }));
+            }
           });
 
           server.middlewares.use("/api/render-video", (req, res) => {
