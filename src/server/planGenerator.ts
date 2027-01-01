@@ -263,7 +263,7 @@ CRITICAL FACT AND COMPARISON RULES:
       "Look for a feature that directly solves the problem you care about.",
       `[VERIFY PRODUCT DETAIL: add one sourced advantage of ${productName}.]`,
       "Use this instead. Find the product link on our channel profile. Affiliate link; we may earn a commission."
-    ].join("\\n\\n"),
+    ].join("\n\n"),
     scenes: [
       { time: "0–4s", visual: `Generic ${category} everyday frustration; no branded product shown.`, narration: `Still dealing with the usual frustrations of ${category}?`, onScreen: "A common frustration?" },
       { time: "4–9s", visual: "Close-up of a generic conventional option causing a plausible inconvenience.", narration: "Some basic options can make everyday use more frustrating than it needs to be.", onScreen: "The usual trade-off" },
