@@ -17,6 +17,7 @@ target/
 *.key
 
 # Local data and generated media
+.picksy-media/
 data/
 workspace/
 renders/
