@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { homedir } from "node:os";
 
 type SceneVideoRequest = {
   sceneNumber?: number;
@@ -63,8 +64,9 @@ export async function generateWanSceneVideo(raw: unknown) {
     if (!visual) throw new Error("Scene visual direction is required.");
 
     const baseUrl = (process.env.WAN_COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/$/, "");
-    const workflowPath = resolve(requiredEnv("WAN_COMFYUI_WORKFLOW"));
-    const promptNodeId = requiredEnv("WAN_PROMPT_NODE_ID");
+    const workflowSetting = process.env.WAN_COMFYUI_WORKFLOW?.trim() || "~/WanStudio/ComfyUI/wan22_api_workflow.json";
+    const workflowPath = resolve(workflowSetting.startsWith("~/") ? join(homedir(), workflowSetting.slice(2)) : workflowSetting);
+    const promptNodeId = process.env.WAN_PROMPT_NODE_ID?.trim() || "6";
     const promptInput = process.env.WAN_PROMPT_INPUT || "text";
     const workflow = JSON.parse(await readFile(workflowPath, "utf8")) as Record<string, any>;
     const prompt = [
@@ -77,7 +79,7 @@ export async function generateWanSceneVideo(raw: unknown) {
       "No text, captions, watermark, logos, collage, borders, or UI."
     ].filter(Boolean).join("\n");
     setNodeInput(workflow, promptNodeId, promptInput, prompt);
-    const sizeNodeId = process.env.WAN_SIZE_NODE_ID?.trim();
+    const sizeNodeId = process.env.WAN_SIZE_NODE_ID?.trim() || "55";
     if (sizeNodeId) {
       setNodeInput(workflow, sizeNodeId, process.env.WAN_VIDEO_WIDTH_INPUT || "width", 480);
       setNodeInput(workflow, sizeNodeId, process.env.WAN_VIDEO_HEIGHT_INPUT || "height", 832);
