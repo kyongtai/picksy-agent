@@ -290,6 +290,14 @@ export default function ContentPlanner({ products }: Props) {
         <div><b>01 · Illustrative category scenes</b><p>No product reference image is needed. Scene images use generic category-level situations to explain the problem and the benefit; they will not show or imitate the shortlisted product.</p></div>
       </div>
       <div className="product-image-upload">
+        <div><b>01 · Generate five illustrative scene images (Draw Things)</b><p>Optional fallback: create generic category-level images locally. These images do not represent the exact shortlisted product.</p></div>
+        <button className="secondary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || generatingWanVideos || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
+        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Image scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is creating generic illustrative scenes. Keep this page open.</p></div>}
+        {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
+        {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
+        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`Generic illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
+      </div>
+      <div className="product-image-upload">
         <div><b>02 · Generate five Wan 2.2 video scenes</b><p>Uses the local ComfyUI server and Wan 2.2 model. Scenes run one at a time. The exported ComfyUI API workflow must be configured first.</p></div>
         <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : "Generate 5 Wan 2.2 videos"}</button>
         {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 is rendering locally. A scene can take several minutes. Keep this page open.</p></div>}
@@ -297,7 +305,7 @@ export default function ContentPlanner({ products }: Props) {
         {wanVideoError && <div className="planner-error" role="alert">{wanVideoError}</div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft. Wan 2.2 clips are used when all five are generated; otherwise the existing Draw Things still-image workflow remains available. Voice audio is not included yet.</p>}
+      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft. Wan 2.2 clips are used only when all five are generated; otherwise generated Draw Things scene images are used as the fallback. Voice audio is not included yet.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;
