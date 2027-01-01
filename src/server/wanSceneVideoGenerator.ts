@@ -77,6 +77,12 @@ export async function generateWanSceneVideo(raw: unknown) {
       "No text, captions, watermark, logos, collage, borders, or UI."
     ].filter(Boolean).join("\n");
     setNodeInput(workflow, promptNodeId, promptInput, prompt);
+    const sizeNodeId = process.env.WAN_SIZE_NODE_ID?.trim();
+    if (sizeNodeId) {
+      setNodeInput(workflow, sizeNodeId, process.env.WAN_VIDEO_WIDTH_INPUT || "width", 480);
+      setNodeInput(workflow, sizeNodeId, process.env.WAN_VIDEO_HEIGHT_INPUT || "height", 832);
+      setNodeInput(workflow, sizeNodeId, process.env.WAN_VIDEO_LENGTH_INPUT || "length", 49);
+    }
 
     const queued = await fetch(baseUrl + "/prompt", {
       method: "POST",
