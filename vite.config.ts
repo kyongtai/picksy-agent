@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { generateContentPlan } from "./src/server/planGenerator";
 import { renderShortVideo } from "./src/server/videoRenderer";
 import { generateSceneImage } from "./src/server/sceneImageGenerator";
+import { generateWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
 import { generateProductReferenceImage } from "./src/server/productReferenceGenerator";
 
 export default defineConfig(({ mode }) => {
@@ -173,6 +174,53 @@ export default defineConfig(({ mode }) => {
                 res.end(JSON.stringify({
                   error: "Scene image generation failed.",
                   detail: error instanceof Error ? error.message.slice(0, 500) : "Unknown image generation error."
+                }));
+              }
+            });
+          });
+
+          server.middlewares.use("/api/generate-scene-video", (req, res) => {
+            if (req.method !== "POST") {
+              res.statusCode = 405;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: "Method not allowed." }));
+              return;
+            }
+            const origin = req.headers.origin;
+            const host = req.headers.host;
+            try {
+              if (!origin || !host || new URL(origin).host !== host) throw new Error("Invalid origin");
+            } catch {
+              res.statusCode = 403;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ error: "Request origin not allowed." }));
+              return;
+            }
+            let body = "";
+            let tooLarge = false;
+            req.on("data", chunk => {
+              body += chunk;
+              if (body.length > 16000 && !tooLarge) {
+                tooLarge = true;
+                res.statusCode = 413;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({ error: "Scene video request is too large." }));
+                req.destroy();
+              }
+            });
+            req.on("end", async () => {
+              if (tooLarge) return;
+              try {
+                const result = await generateWanSceneVideo(JSON.parse(body));
+                res.statusCode = 200;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify(result));
+              } catch (error) {
+                res.statusCode = 502;
+                res.setHeader("Content-Type", "application/json");
+                res.end(JSON.stringify({
+                  error: "Wan 2.2 scene video generation failed.",
+                  detail: error instanceof Error ? error.message.slice(0, 700) : "Unknown Wan generation error."
                 }));
               }
             });
