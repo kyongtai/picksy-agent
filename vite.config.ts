@@ -235,7 +235,8 @@ export default defineConfig(({ mode }) => {
               res.end("Method not allowed.");
               return;
             }
-            const mediaId = (req.url || "").split("?")[0].replace(/^\\//, "");
+            const mediaPath = (req.url || "").split("?")[0];
+            const mediaId = mediaPath.split("/").filter(Boolean).pop() || "";
             try {
               const video = await readWanSceneVideo(mediaId);
               res.statusCode = 200;
