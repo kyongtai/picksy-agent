@@ -47,6 +47,11 @@ export default function ContentPlanner({ products }: Props) {
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);
+  const [sceneVideoIds, setSceneVideoIds] = useState<Array<string | null>>([null, null, null, null, null]);
+  const [generatingWanVideos, setGeneratingWanVideos] = useState(false);
+  const [wanVideoProgress, setWanVideoProgress] = useState(0);
+  const [wanVideoScene, setWanVideoScene] = useState(0);
+  const [wanVideoError, setWanVideoError] = useState("");
   const [generatingImages, setGeneratingImages] = useState(false);
   const [imageGenerationError, setImageGenerationError] = useState("");
   const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
@@ -64,7 +69,9 @@ export default function ContentPlanner({ products }: Props) {
     setRenderError("");
     setVideoUrl("");
     setSceneImages([null, null, null, null, null]);
+    setSceneVideoIds([null, null, null, null, null]);
     setImageGenerationProgress(0);
+    setWanVideoProgress(0);
   }, [product?.id]);
 
   useEffect(() => () => {
@@ -183,6 +190,39 @@ export default function ContentPlanner({ products }: Props) {
       setImageGenerationScene(0);
     }
   };
+  const generateWanVideos = async () => {
+    if (!product || !plan || !saved || generatingWanVideos || plan.scenes.length !== 5) return;
+    setGeneratingWanVideos(true);
+    setWanVideoError("");
+    setWanVideoProgress(0);
+    setWanVideoScene(1);
+    setSceneVideoIds([null, null, null, null, null]);
+    setVideoUrl("");
+    try {
+      const generated: Array<string | null> = [null, null, null, null, null];
+      for (let i = 0; i < 5; i++) {
+        setWanVideoScene(i + 1);
+        const response = await fetch("/api/generate-scene-video", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] })
+        });
+        const responseText = await response.text();
+        let data: { mediaId?: string; error?: string; detail?: string };
+        try { data = JSON.parse(responseText) as typeof data; }
+        catch { data = { error: "Wan 2.2 returned an invalid response." }; }
+        if (!response.ok || !data.mediaId) throw new Error(`Scene ${i + 1}: ${data.detail || data.error || "Video generation failed."}`);
+        generated[i] = data.mediaId;
+        setSceneVideoIds([...generated]);
+        setWanVideoProgress(i + 1);
+      }
+    } catch (error) {
+      setWanVideoError(error instanceof Error ? error.message : "Wan 2.2 video generation failed.");
+    } finally {
+      setGeneratingWanVideos(false);
+      setWanVideoScene(0);
+    }
+  };
   const renderVideo = async () => {
     if (!product || !plan || !saved || rendering) return;
     setRendering(true);
@@ -192,7 +232,7 @@ export default function ContentPlanner({ products }: Props) {
       const response = await fetch("/api/render-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, sceneImages })
+        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, sceneImages, sceneVideoIds })
       });
       if (!response.ok) {
         let message = `Video rendering failed (HTTP ${response.status}).`;
@@ -250,15 +290,14 @@ export default function ContentPlanner({ products }: Props) {
         <div><b>01 · Illustrative category scenes</b><p>No product reference image is needed. Scene images use generic category-level situations to explain the problem and the benefit; they will not show or imitate the shortlisted product.</p></div>
       </div>
       <div className="product-image-upload">
-        <div><b>02 · Generate five scene images</b><p>Draw Things creates five distinct text-to-image scenes from the storyboard. The script should focus on verified advantages of the shortlisted item while using category-level problems only as context.</p></div>
-        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
-        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is creating a generic illustrative scene. Keep this page open.</p></div>}
-        {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
-        {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
-        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
+        <div><b>02 · Generate five Wan 2.2 video scenes</b><p>Uses the local ComfyUI server and Wan 2.2 model. Scenes run one at a time. The exported ComfyUI API workflow must be configured first.</p></div>
+        <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : "Generate 5 Wan 2.2 videos"}</button>
+        {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 is rendering locally. A scene can take several minutes. Keep this page open.</p></div>}
+        {!generatingWanVideos && wanVideoProgress === 5 && !wanVideoError && <div className="scene-generation-done" role="status">5개 Wan 2.2 영상 생성 완료</div>}
+        {wanVideoError && <div className="planner-error" role="alert">{wanVideoError}</div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft with separate scene images, slow zoom, scene fades and captions. Generated illustrative category scenes are used; no linked product image is inserted. Voice audio is not included yet.</p>}
+      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft. Wan 2.2 clips are used when all five are generated; otherwise the existing Draw Things still-image workflow remains available. Voice audio is not included yet.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;
