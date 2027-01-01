@@ -114,6 +114,10 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
         videoPaths.push(null);
       }
     }
+    // Use Wan clips as a complete five-scene set; otherwise fall back consistently to Draw Things images.
+    if (videoPaths.some(path => !path)) {
+      videoPaths.fill(null);
+    }
 
     for (let i = 0; i < 5; i++) {
       const backgroundInputIndex = inputs.filter(value => value === "-i").length;
