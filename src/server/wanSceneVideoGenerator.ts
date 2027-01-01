@@ -12,12 +12,6 @@ type SceneVideoRequest = {
 
 let activeGeneration = false;
 
-function requiredEnv(name: string) {
-  const value = process.env[name]?.trim();
-  if (!value) throw new Error(`Missing ${name}. Configure the local Wan 2.2 settings first.`);
-  return value;
-}
-
 function setNodeInput(workflow: Record<string, any>, nodeId: string, inputName: string, value: unknown) {
   const node = workflow[nodeId];
   if (!node || !node.inputs || !(inputName in node.inputs)) {
