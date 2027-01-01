@@ -83,6 +83,12 @@ export default function ContentPlanner({ products }: Props) {
     setSaved(false);
     setVideoUrl("");
     setRenderError("");
+    setSceneImages([null, null, null, null, null]);
+    setSceneVideoIds([null, null, null, null, null]);
+    setImageGenerationProgress(0);
+    setWanVideoProgress(0);
+    setImageGenerationError("");
+    setWanVideoError("");
   };
   const save = () => {
     if (!product || !plan) return;
@@ -99,6 +105,12 @@ export default function ContentPlanner({ products }: Props) {
       setGeneratedModel("");
       setRenderError("");
       setVideoUrl("");
+      setSceneImages([null, null, null, null, null]);
+      setSceneVideoIds([null, null, null, null, null]);
+      setImageGenerationProgress(0);
+      setWanVideoProgress(0);
+      setImageGenerationError("");
+      setWanVideoError("");
     }
   };
   const copyScript = async () => {
@@ -111,6 +123,12 @@ export default function ContentPlanner({ products }: Props) {
     setGeneratedModel("");
     setVideoUrl("");
     setRenderError("");
+    setSceneImages([null, null, null, null, null]);
+    setSceneVideoIds([null, null, null, null, null]);
+    setImageGenerationProgress(0);
+    setWanVideoProgress(0);
+    setImageGenerationError("");
+    setWanVideoError("");
     try {
       const response = await fetch("/api/generate-script", {
         method: "POST",
@@ -261,10 +279,10 @@ export default function ContentPlanner({ products }: Props) {
 
   return <div className="planner">
     <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Generate an English script and a scene-by-scene production brief.</p></div><div className="planner-actions">
-      <button className="primary" onClick={generate} disabled={generating}><WandSparkles size={15}/>{generating ? "Generating..." : "Generate with AI"}</button>
-      <button className="secondary" onClick={reset} disabled={generating || rendering}><RotateCcw size={15}/> Reset draft</button>
-      <button className="secondary" onClick={save} disabled={generating || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
-      <button className="primary" onClick={renderVideo} disabled={!saved || generating || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
+      <button className="primary" onClick={generate} disabled={generating || generatingWanVideos || generatingImages || rendering}><WandSparkles size={15}/>{generating ? "Generating..." : "Generate with AI"}</button>
+      <button className="secondary" onClick={reset} disabled={generating || generatingWanVideos || generatingImages || rendering}><RotateCcw size={15}/> Reset draft</button>
+      <button className="secondary" onClick={save} disabled={generating || generatingWanVideos || generatingImages || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
+      <button className="primary" onClick={renderVideo} disabled={!saved || generating || generatingWanVideos || generatingImages || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
     </div></div>
     <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
     {generationError && <div className="planner-error" role="alert"><b>AI generation failed.</b> {generationError}</div>}
