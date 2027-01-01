@@ -125,3 +125,15 @@ export async function generateWanSceneVideo(raw: unknown) {
     activeGeneration = false;
   }
 }
+
+
+export async function readWanSceneVideo(mediaId: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error("Invalid Wan video ID.");
+  const mediaDir = resolve(process.cwd(), ".picksy-media");
+  for (const extension of ["mp4", "webm"]) {
+    try {
+      return { bytes: await readFile(join(mediaDir, mediaId + "." + extension)), extension };
+    } catch { /* try next supported extension */ }
+  }
+  throw new Error("Generated Wan video was not found. It may have been cleared from local storage.");
+}
