@@ -304,43 +304,60 @@ export default function ContentPlanner({ products }: Props) {
     const elapsedTimer = window.setInterval(() => setGenerationElapsed(value => value + 1), 1000);
     setGeneratedModel("");
     setGenerationWarning("");
-    setVideoUrl("");
-    setRenderError("");
-    setSceneImages([null, null, null, null, null]);
-    setSceneVideoIds([null, null, null, null, null]);
-    localStorage.removeItem(wanScenesKey(product.id));
-    setImageGenerationProgress(0);
-    setWanVideoProgress(0);
-    setImageGenerationError("");
-    setWanVideoError("");
     try {
-      const response = await fetch("/api/generate-script", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          requestId,
-          name: product.name, category: product.category, asin: product.asin, url: product.url,
-          notes: product.notes, verification: product.verification
-        })
-      });
-      const responseText = await response.text();
-      let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string; warning?: string };
-      try {
-        data = responseText.trim()
-          ? JSON.parse(responseText) as typeof data
-          : { error: `The server returned an empty response (HTTP ${response.status}).` };
-      } catch {
-        data = { error: `The server returned an invalid response (HTTP ${response.status}).`, detail: responseText.slice(0, 300) };
+      const models: string[] = [];
+      let firstGenerated: Plan | null = null;
+      let lastWarning = "";
+      for (const variation of ["A", "B", "C"] as VariationKey[]) {
+        const ordinal = variation === "A" ? 1 : variation === "B" ? 2 : 3;
+        setGenerationProgress({ stage: "Variation " + variation + " · AI 기획 생성", detail: "Problem → Solution 베리에이션 " + variation + " 생성 중 (" + ordinal + "/3)", status: "running" });
+        const response = await fetch("/api/generate-script", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            requestId, variation,
+            name: product.name, category: product.category, asin: product.asin, url: product.url,
+            notes: product.notes, verification: product.verification
+          })
+        });
+        const responseText = await response.text();
+        let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string; warning?: string };
+        try {
+          data = responseText.trim() ? JSON.parse(responseText) as typeof data : { error: "The server returned an empty response (HTTP " + response.status + ")." };
+        } catch {
+          data = { error: "The server returned an invalid response (HTTP " + response.status + ").", detail: responseText.slice(0, 300) };
+        }
+        if (!response.ok || !data.plan) {
+          const detail = data.detail ? " — " + data.detail : "";
+          throw new Error("Variation " + variation + ": " + (data.error || "AI generation failed.") + detail);
+        }
+        const key = product.id + ":" + variation;
+        const generatedPlan: Plan = { ...data.plan, updatedAt: new Date().toISOString() };
+        setVariationPlans(current => {
+          const next = { ...current, [key]: generatedPlan };
+          localStorage.setItem(variationStorageKey, JSON.stringify(next));
+          return next;
+        });
+        localStorage.removeItem(wanScenesKey(key));
+        localStorage.removeItem(wanBatchKey(key));
+        models.push(data.model || "OpenRouter free model");
+        if (data.warning) lastWarning = data.warning;
+        if (variation === "A") firstGenerated = generatedPlan;
       }
-      if (!response.ok || !data.plan) {
-        const detail = data.detail ? ` — ${data.detail}` : "";
-        throw new Error((data.error || "AI generation failed.") + detail);
+      if (firstGenerated) {
+        setActiveVariation("A");
+        setPlan(firstGenerated);
+        setSaved(false);
+        setVideoUrl("");
+        setRenderError("");
+        setSceneImages([null, null, null, null, null]);
+        setSceneVideoIds([null, null, null, null, null]);
+        setWanBatchId("");
+        setWanVideoProgress(0);
+        setWanVideoError("");
       }
-      setPlan({ ...data.plan, updatedAt: new Date().toISOString() });
-      setSaved(false);
-      setGeneratedModel(data.model || "OpenRouter free model");
-      setGenerationWarning(data.warning || "");
-    } catch (error) {
+      setGeneratedModel(models.join(" · "));
+      setGenerationWarning(lastWarning);    } catch (error) {
       setGenerationError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
     } finally {
       window.clearInterval(progressTimer);
