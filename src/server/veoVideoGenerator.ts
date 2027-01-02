@@ -107,8 +107,9 @@ async function generateClip(prompt: string, token: string, project: string, inde
 }
 
 export async function generateVeoTestClips(raw: unknown) {
-  const data = raw as { productName?: string; category?: string; scenes?: Array<{ visual?: string; narration?: string; onScreen?: string }> };
-  if (!data || !Array.isArray(data.scenes) || data.scenes.length !== 5) throw new Error("Save a complete five-scene storyboard before generating Veo clips.");
+  const data = raw as { productName?: string; category?: string; scenes?: Array<{ visual?: string; narration?: string; onScreen?: string }> } | null;
+  const scenes = data?.scenes;
+  if (!data || !Array.isArray(scenes) || scenes.length !== 5) throw new Error("Save a complete five-scene storyboard before generating Veo clips.");
   const account = credentials();
   const project = process.env.GOOGLE_CLOUD_PROJECT || account.project_id;
   const mediaDir = resolve(process.cwd(), ".picksy-media", "veo");
@@ -121,14 +122,14 @@ export async function generateVeoTestClips(raw: unknown) {
   const problemPrompt = [
     "Create a polished, photorealistic 4-second vertical 9:16 social video ad shot. Native synchronized audio is required: natural ambient sound and a short, clear American-English voiceover. No music lyrics.",
     "Show a relatable everyday frustration involving generic " + category + " use. Do not show the shortlisted brand or product. One continuous cinematic take, realistic human action, premium commercial lighting, clear subject, natural sound design.",
-    "Storyboard direction: " + scene(data.scenes[0]?.visual) + ". " + scene(data.scenes[1]?.visual),
+    "Storyboard direction: " + scene(scenes[0]?.visual) + ". " + scene(scenes[1]?.visual),
     "Speak this concise American-English voiceover clearly: Still dealing with everyday " + category + " hassles?",
     "Avoid logos, text, subtitles, watermarks, split screens, montage, exaggerated failures, unsafe behavior, and unsupported claims."
   ].join("\n");
   const solutionPrompt = [
     "Create a polished, photorealistic 4-second vertical 9:16 social video ad shot. Native synchronized audio is required: natural ambient sound and a short, clear American-English voiceover. No music lyrics.",
     "Show a satisfying, believable problem-to-solution lifestyle moment in the " + category + " category. The exact recommended product does not need to appear; use generic unbranded visuals only. Premium commercial cinematography, natural human movement, coherent continuous shot.",
-    "Storyboard direction: " + [2,3,4].map(i => scene(data.scenes[i]?.visual)).filter(Boolean).join(". "),
+    "Storyboard direction: " + [2,3,4].map(i => scene(scenes[i]?.visual)).filter(Boolean).join(". "),
     "Speak this concise American-English voiceover clearly: Try this instead. Find the product link in our bio.",
     "The recommendation is " + product + ". End with a clear spoken CTA: Try this instead. Link in bio. Do not render text, logos, subtitles, or watermarks."
   ].join("\n");
