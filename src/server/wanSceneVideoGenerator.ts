@@ -34,7 +34,7 @@ export function getWanProgress(jobId: string): WanProgress | null {
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return null;
   const progress = wanProgress.get(jobId) || null;
   if (!progress) return null;
-  const activeStatuses = ["connecting", "queued", "sampling", "downloading", "saving"];
+  const activeStatuses = ["connecting", "queued", "running", "sampling", "downloading", "saving"];
   const lastUpdate = progress.updatedAt ? Date.parse(progress.updatedAt) : 0;
   if (activeStatuses.includes(progress.status) && lastUpdate > 0 && Date.now() - lastUpdate > 120_000) {
     updateWanProgress(jobId, { status: "interrupted", error: "No progress heartbeat for 2 minutes. The local generation process may have stopped." });
