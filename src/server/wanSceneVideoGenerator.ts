@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 
@@ -13,15 +14,30 @@ type SceneVideoRequest = {
 
 let activeGeneration = false;
 let activeProgressSocket: WebSocket | null = null;
-export type WanProgress = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
+export type WanProgress = { step: number; max: number; percent: number; status: string; node?: string; error?: string; mediaId?: string; extension?: string; sceneNumber?: number; updatedAt?: string };
 const wanProgress = new Map<string, WanProgress>();
+const wanJobsFile = resolve(process.cwd(), ".picksy-media", "wan-jobs.json");
+try {
+  if (existsSync(wanJobsFile)) {
+    const saved = JSON.parse(readFileSync(wanJobsFile, "utf8")) as Record<string, WanProgress>;
+    for (const [id, progress] of Object.entries(saved)) if (/^[0-9a-f-]{36}$/i.test(id)) wanProgress.set(id, progress);
+  }
+} catch (error) { console.warn("[PICKSY] Could not restore Wan job history:", error); }
+function persistWanJobs() {
+  try {
+    mkdirSync(resolve(process.cwd(), ".picksy-media"), { recursive: true });
+    const entries = [...wanProgress.entries()].slice(-30);
+    writeFileSync(wanJobsFile, JSON.stringify(Object.fromEntries(entries)), "utf8");
+  } catch (error) { console.warn("[PICKSY] Could not persist Wan job history:", error); }
+}
 export function getWanProgress(jobId: string): WanProgress | null {
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return null;
   return wanProgress.get(jobId) || null;
 }
 function updateWanProgress(jobId: string, patch: Partial<WanProgress>) {
   const current = wanProgress.get(jobId) || { step: 0, max: 20, percent: 0, status: "queued" };
-  wanProgress.set(jobId, { ...current, ...patch });
+  wanProgress.set(jobId, { ...current, ...patch, updatedAt: new Date().toISOString() });
+  persistWanJobs();
 }
 
 function setNodeInput(workflow: Record<string, any>, nodeId: string, inputName: string, value: unknown) {
@@ -162,7 +178,7 @@ export async function generateWanSceneVideo(raw: unknown) {
     const mediaId = randomUUID();
     const extension = /\.webm$/i.test(output.filename) ? "webm" : "mp4";
     await writeFile(join(mediaDir, mediaId + "." + extension), bytes);
-    updateWanProgress(jobId, { step: 20, max: 20, percent: 100, status: "completed" });
+    updateWanProgress(jobId, { step: 20, max: 20, percent: 100, status: "completed", mediaId, extension, sceneNumber: data.sceneNumber ?? 0 });
     return { mediaId, extension, sceneNumber: data.sceneNumber ?? 0 };
   } catch (error) {
     const jobId = (raw as SceneVideoRequest)?.jobId;
