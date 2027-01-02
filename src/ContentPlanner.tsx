@@ -23,9 +23,7 @@ async function requestWanSceneVideo(payload: Record<string, unknown>, onProgress
     } catch { /* keep waiting */ }
     if (!requestDone) await new Promise(resolve => window.setTimeout(resolve, 1000));
   }
-  const response = await request;
-  if (response.ok) localStorage.removeItem(wanRecoveryKey);
-  return response;
+  return request;
 }
 function starterPlan(product: ProductCandidate): Plan {
   const name = product.name.trim() || "[Product name]";
@@ -111,6 +109,7 @@ export default function ContentPlanner({ products }: Props) {
       setWanVideoScene(recovery.sceneNumber);
     } else setGeneratingWanTest(true);
     const poll = async () => {
+      if (stopped) return;
       try {
         const response = await fetch("/api/wan-progress/" + encodeURIComponent(recovery!.jobId), { cache: "no-store" });
         if (!response.ok) return;
@@ -118,6 +117,7 @@ export default function ContentPlanner({ products }: Props) {
         if (stopped) return;
         setWanStepProgress(progress);
         if (progress.status === "completed" && progress.mediaId) {
+          stopped = true;
           if (recovery!.mode === "batch") {
             setSceneVideoIds(current => {
               const next = [...current];
@@ -135,6 +135,7 @@ export default function ContentPlanner({ products }: Props) {
           return;
         }
         if (progress.status === "error") {
+          stopped = true;
           setWanVideoError(progress.error || "Wan 2.2 generation failed while the page was away.");
           localStorage.removeItem(wanRecoveryKey);
           setGeneratingWanVideos(false);
@@ -306,6 +307,7 @@ export default function ContentPlanner({ products }: Props) {
         try { data = JSON.parse(responseText) as typeof data; }
         catch { data = { error: "Wan 2.2 returned an invalid response." }; }
         if (!response.ok || !data.mediaId) throw new Error(`Scene ${i + 1}: ${data.detail || data.error || "Video generation failed."}`);
+        localStorage.removeItem(wanRecoveryKey);
         generated[i] = data.mediaId;
         setSceneVideoIds([...generated]);
         setWanVideoProgress(i + 1);
@@ -330,6 +332,7 @@ export default function ContentPlanner({ products }: Props) {
       try { data = JSON.parse(responseText) as typeof data; }
       catch { data = { error: "Wan 2.2 returned an invalid response." }; }
       if (!response.ok || !data.mediaId) throw new Error(data.detail || data.error || "Wan 2.2 test generation failed.");
+      localStorage.removeItem(wanRecoveryKey);
       setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(data.mediaId));
     } catch (error) {
       setWanVideoError(error instanceof Error ? error.message : "Wan 2.2 test generation failed.");
