@@ -128,7 +128,7 @@ export default function App() {
           </div>
           <div className="section-row"><div><h2>Discovery pipeline</h2><p>Track products from first look to content approval.</p></div><button className="text-button" onClick={() => setView("Discover")}>View all <ArrowUpRight size={15}/></button></div>
           <div className="pipeline">
-            {["Candidate","Shortlisted","Rejected"].map((s, i) => <div className="pipeline-cell" key={s}><span className="pipeline-num">{products.filter(p => p.status === s).length.toString().padStart(2,"0")}</span><span>{s}</span><div className={"pipeline-bar bar-"+i}/></div>)}
+            {["Candidate","Shortlisted","InProduction","Produced","Rejected"].map((s, i) => <div className="pipeline-cell" key={s}><span className="pipeline-num">{products.filter(p => p.status === s).length.toString().padStart(2,"0")}</span><span>{s}</span><div className={"pipeline-bar bar-"+i}/></div>)}
           </div>
           <div className="section-row"><div><h2>Recent discoveries</h2><p>Products saved to your local workspace.</p></div></div>
           <ProductTable products={products.slice(0,4)} onSelect={setSelected} />
@@ -145,7 +145,7 @@ export default function App() {
           <div className="footnote">Scores are decision support, not sales predictions. Verify listing facts, product assets and affiliate eligibility before production.</div>
         </>}
 
-        {view === "Production" && <ContentPlanner products={products}/>}
+        {view === "Production" && <ContentPlanner products={products} onProductionStart={id => updateStatus(id,"InProduction")} onProductionComplete={id => updateStatus(id,"Produced")}/>}
         {view === "Analytics" && <EmptyState icon={<TrendingUp/>} title="Performance intelligence" text="YouTube retention, engagement and affiliate outcomes will be tracked separately. The agent will use reliable samples to improve future product and creative choices." tag="CONNECT AFTER PUBLISHING"/>}
         {view === "Settings" && <EmptyState icon={<Settings2/>} title="Workspace settings" text="Local data is stored in this browser for this prototype. Secure credentials, schedules and media retention controls will be added with the desktop runtime." tag="LOCAL PROTOTYPE"/>}
       </div>
