@@ -31,3 +31,33 @@
 .variation-tab.active{background:#252820;border-color:#596044;color:#f0f0f1}
 .variation-tab.active>b{background:#d9f36a;color:#1c2112}
 @media(max-width:620px){.variation-strip{gap:4px;padding:5px}.variation-tab{padding:8px 6px;gap:5px;flex-direction:column;align-items:flex-start}.variation-tab>small{margin-left:0}}
+
+
+.discovery-controls {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin: 18px 0;
+  flex-wrap: wrap;
+}
+.discovery-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--muted, #8b8b8b);
+  font-size: 12px;
+  font-weight: 600;
+}
+.discovery-controls select {
+  min-width: 170px;
+  padding: 11px 12px;
+  border: 1px solid var(--line, #303030);
+  border-radius: 9px;
+  background: var(--surface, #171717);
+  color: inherit;
+  font: inherit;
+}
+.discovery-controls button:disabled {
+  opacity: .6;
+  cursor: wait;
+}
