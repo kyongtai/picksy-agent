@@ -291,8 +291,8 @@ export default function ContentPlanner({ products }: Props) {
     if (!product || !plan || !saved || generatingWanVideos || plan.scenes.length !== 5) return;
     setGeneratingWanVideos(true);
     setWanVideoError("");
-    setWanVideoProgress(0);
-    setWanVideoScene(1);
+    setWanVideoProgress(sceneVideoIds.filter(Boolean).length);
+    setWanVideoScene(sceneVideoIds.findIndex(id => !id) + 1 || 1);
     const generated: Array<string | null> = [...sceneVideoIds];
     setVideoUrl("");
     try {
@@ -415,7 +415,7 @@ export default function ContentPlanner({ products }: Props) {
       <div className="product-image-upload">
         <div><b>02 · Wan 2.2 local video generation</b><p>먼저 첫 번째 장면만 생성해 결과를 확인합니다. 테스트가 통과한 뒤 5개 장면 전체를 생성하세요.</p></div>
         <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
-        <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : "Generate 5 Wan 2.2 videos"}</button>
+        <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) ? `Continue remaining Wan scenes (${sceneVideoIds.filter(Boolean).length}/5)` : "Generate 5 Wan 2.2 videos"}</button>
         {generatingWanTest && <div className="planner-loading"><LoaderCircle size={16}/> 첫 번째 장면을 Wan 2.2로 생성 중입니다. 완료까지 몇 분 걸릴 수 있습니다.</div>}
         {(generatingWanTest || generatingWanVideos) && <div className="scene-generation-status" role="status" aria-live="polite">
           <div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan sampling {wanStepProgress.step}/{wanStepProgress.max}</b><span>{wanStepProgress.percent}%</span></div>
@@ -423,7 +423,7 @@ export default function ContentPlanner({ products }: Props) {
           <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "생성된 영상 저장 중" : wanStepProgress.status === "saving" ? "영상 파일 구성 중" : "ComfyUI 작업 대기 중"}</p>
         </div>}
         {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
-        {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 is rendering locally. A scene can take several minutes. Keep this page open.</p></div>}
+        {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 runs on local ComfyUI. You can leave this page; return to restore the active scene. If a batch is interrupted, generate again to continue missing scenes.</p></div>}
         {!generatingWanVideos && wanVideoProgress === 5 && !wanVideoError && <div className="scene-generation-done" role="status">5개 Wan 2.2 영상 생성 완료</div>}
         {wanVideoError && <div className="planner-error" role="alert">{wanVideoError}</div>}
       </div>
