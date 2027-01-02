@@ -353,6 +353,7 @@ export default function ContentPlanner({ products }: Props) {
       const message = error instanceof Error ? error.message : "Wan 2.2 video generation failed.";
       const count = generated.filter(Boolean).length;
       setWanVideoError(message);
+      localStorage.removeItem(wanRecoveryKey);
       setWanBatchStatus(count ? "중단됨 · " + count + "/5개 저장 완료 · 나머지 장면은 이어서 생성 가능" : "실패 또는 중단 · 저장된 장면 없음");
     } finally {
       setGeneratingWanVideos(false);
@@ -376,6 +377,7 @@ export default function ContentPlanner({ products }: Props) {
       setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(data.mediaId));
     } catch (error) {
       setWanVideoError(error instanceof Error ? error.message : "Wan 2.2 test generation failed.");
+      localStorage.removeItem(wanRecoveryKey);
     } finally {
       setGeneratingWanTest(false);
     }
