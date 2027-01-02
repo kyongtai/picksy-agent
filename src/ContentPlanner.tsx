@@ -96,7 +96,10 @@ export default function ContentPlanner({ products }: Props) {
     setSceneImages([null, null, null, null, null]);
     try {
       const restored = JSON.parse(localStorage.getItem(wanScenesKey(product.id)) || "null") as Array<string | null> | null;
-      setSceneVideoIds(Array.isArray(restored) && restored.length === 5 ? restored : [null, null, null, null, null]);
+      const restoredIds = Array.isArray(restored) && restored.length === 5 ? restored : [null, null, null, null, null];
+      setSceneVideoIds(restoredIds);
+      const restoredCount = restoredIds.filter(Boolean).length;
+      setWanBatchStatus(restoredCount === 5 ? "전체 5개 장면 생성 및 저장 완료" : restoredCount > 0 ? restoredCount + "/5개 장면 저장됨 · 남은 장면 이어서 생성 가능" : "대기 중");
     } catch { setSceneVideoIds([null, null, null, null, null]); }
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
@@ -108,6 +111,7 @@ export default function ContentPlanner({ products }: Props) {
     try { recovery = JSON.parse(localStorage.getItem(wanRecoveryKey) || "null") as WanRecovery | null; } catch { recovery = null; }
     if (!recovery || recovery.productId !== product?.id || !/^[0-9a-f-]{36}$/i.test(recovery.jobId)) return;
     let stopped = false;
+    let missingProgressCount = 0;
     setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
     if (recovery.mode === "batch") {
       setGeneratingWanVideos(true);
@@ -117,7 +121,21 @@ export default function ContentPlanner({ products }: Props) {
       if (stopped) return;
       try {
         const response = await fetch("/api/wan-progress/" + encodeURIComponent(recovery!.jobId), { cache: "no-store" });
+        if (response.status === 404) {
+          missingProgressCount += 1;
+          if (missingProgressCount >= 10) {
+            stopped = true;
+            setWanVideoError("저장된 작업 기록을 찾을 수 없습니다. ComfyUI/PICKSY 서버가 재시작되었거나 작업 기록이 유실됐을 수 있습니다.");
+            setWanBatchStatus("작업 기록 없음 · 저장된 장면은 유지됩니다");
+            localStorage.removeItem(wanRecoveryKey);
+            setGeneratingWanVideos(false);
+            setGeneratingWanTest(false);
+            setWanVideoScene(0);
+          }
+          return;
+        }
         if (!response.ok) return;
+        missingProgressCount = 0;
         const progress = await response.json() as WanProgressState & { mediaId?: string; extension?: string; sceneNumber?: number };
         if (stopped) return;
         setWanStepProgress(progress);
@@ -134,7 +152,8 @@ export default function ContentPlanner({ products }: Props) {
             localStorage.setItem(wanScenesKey(recovery!.productId), JSON.stringify(restoredScenes));
             setSceneVideoIds(restoredScenes);
             setWanVideoProgress(current => Math.max(current, progress.sceneNumber || recovery!.sceneNumber));
-            setWanBatchStatus("페이지 복귀 후 Scene " + (progress.sceneNumber || recovery!.sceneNumber) + " 저장 확인");
+            const savedCount = restoredScenes.filter(Boolean).length;
+            setWanBatchStatus(savedCount === 5 ? "전체 5개 장면 생성 및 저장 완료" : "Scene " + (progress.sceneNumber || recovery!.sceneNumber) + " 저장 확인 · " + savedCount + "/5개 · 남은 장면 이어서 생성 가능");
           } else {
             setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(progress.mediaId));
           }
@@ -322,9 +341,9 @@ export default function ContentPlanner({ products }: Props) {
         try { data = JSON.parse(responseText) as typeof data; }
         catch { data = { error: "Wan 2.2 returned an invalid response." }; }
         if (!response.ok || !data.mediaId) throw new Error(`Scene ${i + 1}: ${data.detail || data.error || "Video generation failed."}`);
-        localStorage.removeItem(wanRecoveryKey);
         generated[i] = data.mediaId;
         localStorage.setItem(wanScenesKey(product.id), JSON.stringify(generated));
+        localStorage.removeItem(wanRecoveryKey);
         setSceneVideoIds([...generated]);
         setWanVideoProgress(i + 1);
         setWanBatchStatus("Scene " + (i + 1) + " 저장 완료 (" + (i + 1) + "/5)");
