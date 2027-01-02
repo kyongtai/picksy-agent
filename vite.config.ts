@@ -5,6 +5,7 @@ import { renderShortVideo } from "./src/server/videoRenderer";
 import { generateSceneImage } from "./src/server/sceneImageGenerator";
 import { generateWanSceneVideo, getWanProgress, readWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
 import { generateProductReferenceImage } from "./src/server/productReferenceGenerator";
+import { ensureComfyUiStarted, getComfyUiStatus, stopManagedComfyUi } from "./src/server/comfyUiManager";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
@@ -17,6 +18,22 @@ export default defineConfig(({ mode }) => {
       {
         name: "picksy-local-ai-api",
         configureServer(server) {
+          void ensureComfyUiStarted().then(status => console.info("[PICKSY] ComfyUI startup:", status.status, status.message));
+          server.httpServer?.once("close", stopManagedComfyUi);
+          server.middlewares.use("/api/comfyui/status", async (req, res) => {
+            if (req.method !== "GET") { res.statusCode = 405; res.end("Method not allowed."); return; }
+            try {
+              const status = await ensureComfyUiStarted();
+              res.statusCode = status.status === "ready" ? 200 : status.status === "starting" ? 202 : 503;
+              res.setHeader("Content-Type", "application/json");
+              res.setHeader("Cache-Control", "no-store");
+              res.end(JSON.stringify(status));
+            } catch (error) {
+              res.statusCode = 503;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ ...getComfyUiStatus(), message: error instanceof Error ? error.message : "ComfyUI status check failed." }));
+            }
+          });
           server.middlewares.use("/api/generate-script", (req, res) => {
             if (req.method !== "POST") {
               res.statusCode = 405;
