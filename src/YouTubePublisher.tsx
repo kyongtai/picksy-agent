@@ -3,12 +3,17 @@ import { ExternalLink, LoaderCircle, Youtube, ShieldCheck, Unplug } from "lucide
 
 type YoutubeStatus = { configured: boolean; connected: boolean; channelTitle?: string; channelId?: string; message?: string };
 type Props = { videoUrl: string; title: string; productName: string; asin: string };
+const trackingStorageKey = "picksy-amazon-tracking-id";
+const defaultTrackingId = "betastore03-20";
+const isValidTrackingId = (value: string) => /^[a-z0-9][a-z0-9-]*-20$/i.test(value.trim());
 
 export default function YoutubePublisher({ videoUrl, title, productName, asin }: Props) {
   const [status, setStatus] = useState<YoutubeStatus>({ configured: false, connected: false, message: "YouTube 연결 상태 확인 중" });
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
-  const [affiliateLink, setAffiliateLink] = useState("");
+  const [trackingId, setTrackingId] = useState(() => {
+    try { return localStorage.getItem(trackingStorageKey) || defaultTrackingId; } catch { return defaultTrackingId; }
+  });
   const [uploadTitle, setUploadTitle] = useState(title);
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
@@ -16,6 +21,12 @@ export default function YoutubePublisher({ videoUrl, title, productName, asin }:
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
   const [uploadedUrl, setUploadedUrl] = useState("");
+
+  const normalizedAsin = asin.trim().toUpperCase();
+  const normalizedTrackingId = trackingId.trim();
+  const affiliateLink = /^[A-Z0-9]{10}$/.test(normalizedAsin) && isValidTrackingId(normalizedTrackingId)
+    ? `https://www.amazon.com/dp/${normalizedAsin}?tag=${encodeURIComponent(normalizedTrackingId)}`
+    : "";
 
   const refreshStatus = async (): Promise<YoutubeStatus | null> => {
     try {
@@ -31,14 +42,17 @@ export default function YoutubePublisher({ videoUrl, title, productName, asin }:
   useEffect(() => { void refreshStatus(); }, []);
   useEffect(() => { setUploadTitle(title); }, [title]);
   useEffect(() => {
+    try { localStorage.setItem(trackingStorageKey, normalizedTrackingId); } catch { /* local storage may be unavailable */ }
+  }, [normalizedTrackingId]);
+  useEffect(() => {
     setDescription(`A closer look at ${productName}.
 
-Product link: [ADD YOUR AMAZON ASSOCIATES LINK]
+Product link: ${affiliateLink || "[Valid ASIN and Amazon Tracking ID required]"}
 
 As an Amazon Associate, I earn from qualifying purchases.
 
 #AmazonFinds #KitchenGadgets #KitchenEssentials #Shorts`);
-  }, [productName, asin]);
+  }, [productName, normalizedAsin, affiliateLink]);
 
   const saveConfig = async () => {
     setSaving(true); setMessage("");
@@ -82,14 +96,12 @@ As an Amazon Associate, I earn from qualifying purchases.
 
   const upload = async () => {
     if (!videoUrl || !status.connected || uploading) return;
-    const affiliate = affiliateLink.trim();
-    if (!/^https:\/\/(www\.)?amazon\.com\//i.test(affiliate) && !/^https:\/\/amzn\.to\//i.test(affiliate)) {
-      setMessage("Amazon Associates 추적 링크를 입력하세요. amazon.com 또는 amzn.to 링크를 사용할 수 있습니다.");
+    if (!affiliateLink) {
+      setMessage("유효한 10자리 ASIN과 Amazon Tracking ID를 확인하세요.");
       return;
     }
     if (!uploadTitle.trim() || !description.trim()) { setMessage("영상 제목과 설명을 확인하세요."); return; }
-    const finalDescription = description.replace("[ADD YOUR AMAZON ASSOCIATES LINK]", affiliate).replace("Product link: " + affiliate, "Product link: " + affiliate);
-    if (finalDescription.includes("[ADD YOUR AMAZON ASSOCIATES LINK]")) { setMessage("설명에 제휴 링크를 입력하세요."); return; }
+    if (!description.includes(affiliateLink)) { setMessage("영상 설명에서 자동 생성된 상품 제휴 링크가 삭제되거나 변경되었습니다. 설명을 다시 확인하세요."); return; }
     setUploading(true); setMessage("YouTube에 비공개 업로드 중입니다. 영상 크기에 따라 시간이 걸릴 수 있습니다."); setUploadedUrl("");
     try {
       const videoResponse = await fetch(videoUrl);
@@ -98,7 +110,7 @@ As an Amazon Associate, I earn from qualifying purchases.
       if (!blob.size) throw new Error("MP4 파일이 비어 있습니다.");
       const metadata = {
         title: uploadTitle.trim(),
-        description: finalDescription,
+        description,
         tags: ["Amazon Finds", "Kitchen Gadgets", "Kitchen Essentials", "Product Review", "Shorts"],
         privacyStatus: "private"
       };
@@ -139,11 +151,13 @@ As an Amazon Associate, I earn from qualifying purchases.
     </div>}
     {status.configured && !status.connected && <button className="primary" type="button" disabled={connecting} onClick={connect}><ShieldCheck size={15}/>{connecting ? "Waiting for Google authorization..." : "Connect Google / YouTube account"}</button>}
     {status.connected && <div className="youtube-setup-fields">
-      <label>Amazon Associates product link<input type="url" value={affiliateLink} onChange={event => setAffiliateLink(event.target.value)} placeholder="https://www.amazon.com/dp/...?tag=YOURTAG-20"/></label>
+      <label>Amazon Associates Tracking ID<input value={trackingId} onChange={event => setTrackingId(event.target.value)} placeholder="yourstore-20" autoComplete="off"/></label>
+      <p className="render-note">Tracking ID는 이 브라우저에 저장되며 다음 상품에도 자동 적용됩니다. 현재 상품 ASIN: {normalizedAsin || "없음"}</p>
+      <label>Automatically generated Amazon product link<input type="url" value={affiliateLink} readOnly placeholder="유효한 ASIN과 Tracking ID가 필요합니다."/></label>
       <label>YouTube title<input value={uploadTitle} onChange={event => setUploadTitle(event.target.value)} maxLength={100}/></label>
       <label>Video description<textarea value={description} onChange={event => setDescription(event.target.value)} rows={6}/></label>
       <div className="render-note">Category: Howto &amp; Style · Language: English · Visibility: Private · Made for kids: No</div>
-      <button className="primary" type="button" disabled={!videoUrl || uploading} onClick={upload}><Youtube size={15}/>{uploading ? "Uploading to YouTube..." : "Upload MP4 as Private"}</button>
+      <button className="primary" type="button" disabled={!videoUrl || !affiliateLink || uploading} onClick={upload}><Youtube size={15}/>{uploading ? "Uploading to YouTube..." : "Upload MP4 as Private"}</button>
       <button className="secondary" type="button" onClick={disconnect}><Unplug size={15}/> Disconnect account</button>
     </div>}
     {uploading && <div className="planner-loading"><LoaderCircle size={16}/> YouTube resumable upload in progress… Keep PICKSY running until it finishes.</div>}
