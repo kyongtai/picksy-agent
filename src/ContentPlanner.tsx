@@ -555,6 +555,11 @@ export default function ContentPlanner({ products }: Props) {
     }
   };
 
+  // Legacy Draw Things/Wan handlers are retained for a future optional workflow, but are not exposed in the Veo-only UI.
+  void generateSceneImages;
+  void generateWanVideos;
+  void generateWanTestVideo;
+
   if (!eligible.length) return <div className="empty-state"><div className="empty-icon"><FileText/></div><div className="eyebrow">CONTENT PLANNING</div><h1>No shortlisted products yet.</h1><p>Complete the product review and shortlist a candidate in Discover. It will appear here for script and scene planning.</p><span>WAITING FOR SHORTLIST</span></div>;
   if (!product || !plan) return null;
 
