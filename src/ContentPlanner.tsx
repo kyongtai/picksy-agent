@@ -214,6 +214,7 @@ export default function ContentPlanner({ products }: Props) {
     setRenderError("");
     setSceneImages([null, null, null, null, null]);
     setSceneVideoIds([null, null, null, null, null]);
+    localStorage.removeItem(wanScenesKey(product.id));
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
     setImageGenerationError("");
