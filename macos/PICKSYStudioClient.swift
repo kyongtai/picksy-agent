@@ -99,9 +99,11 @@ final class StudioController: ObservableObject {
           tail -n 60 logs/client-server.log
           exit 1
         fi
-        echo '[6/6] 새 PICKSY Studio 실행'
+        echo '[6/7] 새 PICKSY Studio 실행'
         open http://127.0.0.1:5173
         lsof -iTCP:5173 -sTCP:LISTEN
+        echo '[7/7] 업데이트된 PICKSY 실행 클라이언트 설치 및 재실행'
+        (nohup /bin/bash macos/install-client.sh >> logs/client-installer.log 2>&1 < /dev/null &)
         """
         runCommand("업데이트 및 서버 실행", command: command)
     }
