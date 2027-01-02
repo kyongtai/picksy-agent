@@ -35,35 +35,31 @@ export default defineConfig(({ mode }) => {
             console.info("[PICKSY] ComfyUI startup:", status.status, status.message);
             if (status.status === "ready") resumePendingWanBatches();
           });
-          server.middlewares.use("/api/shutdown", (req, res) => {
+          server.middlewares.use("/api/shutdown", async (req, res) => {
             console.info("[PICKSY][Lifecycle] /api/shutdown 요청:", req.method, new Date().toISOString());
             if (req.method !== "POST") { res.statusCode = 405; res.end("Method not allowed."); return; }
             const host = req.headers.host || "";
             if (host !== "127.0.0.1:5173" && host !== "localhost:5173") {
               res.statusCode = 403; res.end("Local requests only."); return;
             }
+            // Never terminate a ComfyUI process while a generation is queued or running.
+            const comfyStopped = await stopManagedComfyUi();
+            if (!comfyStopped) {
+              res.statusCode = 409;
+              res.setHeader("Content-Type", "application/json");
+              res.end(JSON.stringify({ status: "busy", message: "ComfyUI queue is active or cannot be checked; it was left running." }));
+              return;
+            }
             res.statusCode = 202;
             res.setHeader("Content-Type", "application/json");
             res.end(JSON.stringify({ status: "shutting-down" }));
-            console.info("[PICKSY][Lifecycle] 서버 종료 요청 승인; ComfyUI 종료 후 Vite 종료");
-            stopManagedComfyUi();
+            console.info("[PICKSY][Lifecycle] 서버 종료 요청 승인");
             server.httpServer?.close(() => {
               console.info("[PICKSY][Lifecycle] HTTP 서버 close 이벤트 완료");
-              process.exit(0);
             });
-            setTimeout(() => {
-              console.error("[PICKSY][Lifecycle] 종료 대기시간 초과; 강제 종료");
-              process.exit(0);
-            }, 1200).unref();
           });
-          server.httpServer?.once("close", () => {
-            console.warn("[PICKSY][Lifecycle] HTTP 서버가 닫혔습니다.");
-            stopManagedComfyUi();
-          });
-          process.once("exit", code => {
-            console.warn("[PICKSY][Lifecycle] Vite 프로세스 종료 코드:", code);
-            stopManagedComfyUi();
-          });
+          // A Vite restart/close must not unconditionally kill ComfyUI.
+          // Explicit shutdown above performs a queue-aware stop instead.
           server.middlewares.use("/api/comfyui/status", (req, res) => {
             if (req.method !== "GET") { res.statusCode = 405; res.end("Method not allowed."); return; }
             let status = getComfyUiStatus();
