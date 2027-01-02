@@ -85,3 +85,4 @@ export async function stopManagedComfyUi(): Promise<boolean> {
     console.info("[PICKSY][Lifecycle] Leaving detached ComfyUI running; Vite shutdown does not own its lifecycle.");
   }
   return true;
+}
