@@ -359,7 +359,12 @@ export default function ContentPlanner({ products }: Props) {
         localStorage.removeItem(wanBatchKey(key));
         models.push(data.model || "OpenRouter free model");
         if (data.warning) lastWarning = data.warning;
-        if (variation === "A") firstGenerated = generatedPlan;
+        if (variation === "A") {
+          firstGenerated = generatedPlan;
+          setActiveVariation("A");
+          setPlan(generatedPlan);
+          setSaved(false);
+        }
       }
       if (firstGenerated) {
         setActiveVariation("A");
@@ -376,7 +381,9 @@ export default function ContentPlanner({ products }: Props) {
       setGeneratedModel(models.join(" · "));
       setGenerationWarning(lastWarning);
     } catch (error) {
-      setGenerationError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
+      const message = error instanceof Error ? error.message : "AI generation failed. Please try again.";
+      setGenerationError(message);
+      setGenerationProgress({ stage: "기획 생성 실패", detail: message, status: "error" });
     } finally {
       window.clearInterval(progressTimer);
       window.clearInterval(elapsedTimer);
