@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, FileText, RotateCcw, Save, WandSparkles, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
+import { Check, Copy, FileText, WandSparkles, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
 import type { ProductCandidate } from "./types";
 import YoutubePublisher from "./YouTubePublisher";
 
@@ -257,42 +257,6 @@ export default function ContentPlanner({ products }: Props) {
     setWanVideoError("");
     setWanTestVideoUrl("");
   };
-  const save = () => {
-    if (!product || !plan) return;
-    const next = { ...variationPlans, [product.id + ":" + activeVariation]: { ...plan, updatedAt: new Date().toISOString() } };
-    setVariationPlans(next);
-    localStorage.setItem(variationStorageKey, JSON.stringify(next));
-    setSaved(true);
-  };
-  const reset = () => {
-    if (product) {
-      setPlan(starterPlan(product));
-      setVariationPlans(current => {
-        const next = { ...current };
-        delete next[product.id + ":" + activeVariation];
-        localStorage.setItem(variationStorageKey, JSON.stringify(next));
-        return next;
-      });
-      setSaved(false);
-      setGenerationError("");
-      setGeneratedModel("");
-      setGenerationWarning("");
-      setRenderError("");
-      setVideoUrl("");
-      setVeoVideoIds([]);
-      setVeoError("");
-      setSceneImages([null, null, null, null, null]);
-      setSceneVideoIds([null, null, null, null, null]);
-      localStorage.removeItem(wanScenesKey(product.id + ":" + activeVariation));
-      localStorage.removeItem(wanBatchKey(product.id + ":" + activeVariation));
-      setWanBatchId("");
-      setImageGenerationProgress(0);
-      setWanVideoProgress(0);
-      setImageGenerationError("");
-      setWanVideoError("");
-      setWanTestVideoUrl("");
-    }
-  };
   const copyScript = async () => {
     if (plan) await navigator.clipboard.writeText(plan.script);
   };
@@ -363,20 +327,80 @@ export default function ContentPlanner({ products }: Props) {
           setSaved(false);
         }
       }
-      if (firstGenerated) {
-        setActiveVariation("A");
-        setPlan(firstGenerated);
-        setSaved(false);
-        setVideoUrl("");
-        setRenderError("");
-        setSceneImages([null, null, null, null, null]);
-        setSceneVideoIds([null, null, null, null, null]);
-        setWanBatchId("");
-        setWanVideoProgress(0);
-        setWanVideoError("");
-      }
+      if (!firstGenerated) throw new Error("Variation A was not generated.");
+      setActiveVariation("A");
+      setPlan(firstGenerated);
+      setSaved(true);
+      localStorage.setItem(variationStorageKey, JSON.stringify({
+        ...variationPlans,
+        [product.id + ":A"]: firstGenerated
+      }));
+      setVideoUrl("");
+      setRenderError("");
+      setVeoError("");
+      setVeoVideoIds([]);
+      setSceneImages([null, null, null, null, null]);
+      setSceneVideoIds([null, null, null, null, null]);
+      setWanBatchId("");
+      setWanVideoProgress(0);
+      setWanVideoError("");
       setGeneratedModel(models.join(" · "));
       setGenerationWarning(lastWarning);
+
+      window.clearInterval(progressTimer);
+      setGenerationProgress({ stage: "Veo 3.1 Fast 영상 생성", detail: "A안 기준 4초 클립 2개를 생성합니다. 네이티브 오디오 포함 · 총 8초", status: "running" });
+      setGeneratingVeo(true);
+      let mediaIds: string[];
+      try {
+        const veoResponse = await fetch("/api/generate-veo-test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ productName: product.name, category: product.category, scenes: firstGenerated.scenes })
+        });
+        const veoText = await veoResponse.text();
+        let veoData: { mediaIds?: string[]; error?: string; detail?: string };
+        try { veoData = JSON.parse(veoText) as typeof veoData; }
+        catch { veoData = { error: "Veo returned an invalid response." }; }
+        if (!veoResponse.ok || !Array.isArray(veoData.mediaIds) || veoData.mediaIds.length !== 2) {
+          throw new Error([veoData.error, veoData.detail].filter(Boolean).join(" — ") || "Veo did not return two clips.");
+        }
+        mediaIds = veoData.mediaIds;
+        setVeoVideoIds(mediaIds);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Veo generation failed.";
+        setVeoError(message);
+        throw new Error("Veo 영상 생성 실패: " + message);
+      } finally {
+        setGeneratingVeo(false);
+      }
+
+      setGenerationProgress({ stage: "8초 MP4 자동 합성", detail: "생성된 Veo 클립 2개를 세로형 MP4로 연결합니다.", status: "running" });
+      setRendering(true);
+      try {
+        const renderResponse = await fetch("/api/render-video", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: firstGenerated.title, productName: product.name, scenes: firstGenerated.scenes, veoVideoIds: mediaIds })
+        });
+        if (!renderResponse.ok) {
+          let message = `Video rendering failed (HTTP ${renderResponse.status}).`;
+          try {
+            const data = await renderResponse.json() as { error?: string; detail?: string };
+            message = [data.error, data.detail].filter(Boolean).join(" — ") || message;
+          } catch { /* keep HTTP fallback */ }
+          throw new Error(message);
+        }
+        const blob = await renderResponse.blob();
+        if (!blob.size) throw new Error("The renderer returned an empty video file.");
+        setVideoUrl(URL.createObjectURL(blob));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Video rendering failed.";
+        setRenderError(message);
+        throw new Error("MP4 합성 실패: " + message);
+      } finally {
+        setRendering(false);
+      }
+      setGenerationProgress({ stage: "영상 제작 완료", detail: "A안 기획 3종 비교안 저장 · Veo 클립 2개 생성 · 8초 MP4 합성 완료", status: "completed" });
     } catch (error) {
       if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
         setGenerationError("");
@@ -499,61 +523,6 @@ export default function ContentPlanner({ products }: Props) {
       setGeneratingWanTest(false);
     }
   };
-  const generateVeoTest = async () => {
-    if (!product || !plan || !saved || generatingVeo || rendering) return;
-    setGeneratingVeo(true);
-    setVeoError("");
-    setVeoVideoIds([]);
-    setVideoUrl("");
-    try {
-      const response = await fetch("/api/generate-veo-test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productName: product.name, category: product.category, scenes: plan.scenes })
-      });
-      const responseText = await response.text();
-      let data: { mediaIds?: string[]; error?: string; detail?: string };
-      try { data = JSON.parse(responseText) as typeof data; }
-      catch { data = { error: "Veo returned an invalid response." }; }
-      if (!response.ok || !Array.isArray(data.mediaIds) || data.mediaIds.length !== 2) {
-        throw new Error([data.error, data.detail].filter(Boolean).join(" — ") || "Veo did not return two clips.");
-      }
-      setVeoVideoIds(data.mediaIds);
-    } catch (error) {
-      setVeoError(error instanceof Error ? error.message : "Veo generation failed.");
-    } finally {
-      setGeneratingVeo(false);
-    }
-  };
-  const renderVideo = async () => {
-    if (!product || !plan || !saved || rendering || veoVideoIds.length !== 2) return;
-    setRendering(true);
-    setRenderError("");
-    setVideoUrl("");
-    try {
-      const response = await fetch("/api/render-video", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, veoVideoIds })
-      });
-      if (!response.ok) {
-        let message = `Video rendering failed (HTTP ${response.status}).`;
-        try {
-          const data = await response.json() as { error?: string; detail?: string };
-          message = [data.error, data.detail].filter(Boolean).join(" — ") || message;
-        } catch { /* keep HTTP fallback */ }
-        throw new Error(message);
-      }
-      const blob = await response.blob();
-      if (!blob.size) throw new Error("The renderer returned an empty video file.");
-      setVideoUrl(URL.createObjectURL(blob));
-    } catch (error) {
-      setRenderError(error instanceof Error ? error.message : "Video rendering failed.");
-    } finally {
-      setRendering(false);
-    }
-  };
-
   // Legacy Draw Things/Wan handlers are retained for a future optional workflow, but are not exposed in the Veo-only UI.
   void generateSceneImages;
   void generateWanVideos;
@@ -567,15 +536,12 @@ export default function ContentPlanner({ products }: Props) {
   };
 
   return <div className="planner">
-    <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Generate an English script and a scene-by-scene production brief.</p></div><div className="planner-actions">
+    <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+    <div className="planner-actions">
       {generating
         ? <button className="secondary danger" onClick={() => generationAbortRef.current?.abort()}>■ 작업 중단</button>
-        : <button className="primary" onClick={generate} disabled={generatingWanVideos || generatingImages || rendering}><WandSparkles size={15}/>Generate 3 variations</button>}
-      <button className="secondary" onClick={reset} disabled={generating || generatingWanVideos || generatingImages || rendering}><RotateCcw size={15}/> Reset draft</button>
-      <button className="secondary" onClick={save} disabled={generating || generatingWanVideos || generatingImages || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
-      <button className="primary" onClick={renderVideo} disabled={!saved || veoVideoIds.length !== 2 || generating || generatingVeo || generatingWanVideos || generatingImages || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
-    </div></div>
-    <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+        : <button className="primary" onClick={generate} disabled={generatingWanVideos || generatingImages || rendering || generatingVeo}><Clapperboard size={15}/>Generate 2 Veo clips (8 sec)</button>}
+    </div>
     {generationError && <div className="planner-error" role="alert"><b>AI generation failed.</b> {generationError}</div>}
     {generatedModel && <div className="planner-generated"><Sparkles size={14}/> Generated with {generatedModel}. Review every product claim before use.</div>}
     {generationWarning && <div className="planner-error" role="status">{generationWarning}</div>}
@@ -621,13 +587,11 @@ export default function ContentPlanner({ products }: Props) {
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
       <div className="product-image-upload">
         <div><b>Veo 3.1 Fast · 2 × 4-second clips</b><p>Native audio · 9:16 · 720p. Clip 1 presents the everyday problem; clip 2 presents the solution and profile-link CTA. The server temporarily stores both clips and deletes them after the final 8-second MP4 is rendered.</p></div>
-        <button className="primary" type="button" onClick={generateVeoTest} disabled={!saved || generatingVeo || rendering || generatingWanVideos || generatingImages}><Clapperboard size={14}/>{generatingVeo ? "Generating Veo clips…" : "Generate 2 Veo clips (8 sec)"}</button>
-        {generatingVeo && <div className="planner-loading" role="status"><LoaderCircle size={16}/> Veo 3.1 Fast is generating two 4-second clips with native audio. This may take several minutes.</div>}
+        {generatingVeo && <div className="planner-loading" role="status"><LoaderCircle size={16}/> Veo 3.1 Fast가 A안으로 4초 클립 2개를 생성하고 있습니다. 네이티브 오디오 포함 · 총 8초</div>}
         {veoError && <div className="planner-error" role="alert">{veoError}</div>}
-        {veoVideoIds.length === 2 && <div className="scene-generation-done" role="status">2개 Veo 클립 서버 임시 저장 완료 · 총 8초 · 네이티브 오디오 포함 · MP4 합성 후 자동 삭제</div>}
+        {veoVideoIds.length === 2 && <div className="scene-generation-done" role="status">Veo 클립 2개 생성 완료 · MP4 자동 합성 단계로 진행합니다.</div>}
       </div>
-      {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">먼저 Veo 3.1 Fast 클립 2개를 생성하세요. 생성이 완료되면 Render MP4를 눌러 네이티브 오디오가 포함된 8초 영상으로 연결합니다.</p>}
+      {!videoUrl && <p className="render-note">위 버튼 하나로 기획 3안 생성, A안 자동 선택·저장, Veo 클립 2개 생성 및 MP4 합성을 순서대로 실행합니다.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 8 sec · Veo native audio</span></div></>}
     </section>
     <YoutubePublisher videoUrl={videoUrl} title={plan.title} productName={product.name} asin={product.asin} />
