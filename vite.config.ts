@@ -96,6 +96,10 @@ export default defineConfig(({ mode }) => {
 
             req.on("end", async () => {
               if (tooLarge) return;
+              const generationController = new AbortController();
+              res.on("close", () => {
+                if (!res.writableEnded) generationController.abort();
+              });
               let payload: unknown;
               try {
                 payload = JSON.parse(body);
@@ -114,12 +118,16 @@ export default defineConfig(({ mode }) => {
               try {
                 const result = await generateContentPlan(payload, env.OPENROUTER_API_KEY || "", (stage, detail) => {
                   if (requestId) setContentPlanProgress(requestId, stage, detail || "");
-                });
+                }, generationController.signal);
                 if (requestId) setContentPlanProgress(requestId, result.status >= 400 ? "기획 요청 실패" : "기획 생성 완료", result.status >= 400 ? String(result.body.error || "요청을 처리하지 못했습니다.") : "영어 대본과 5개 장면 스토리보드가 준비됐습니다.", result.status >= 400 ? "error" : "completed");
                 res.statusCode = result.status;
                 res.setHeader("Content-Type", "application/json");
                 res.end(JSON.stringify(result.body));
               } catch (error) {
+                if (generationController.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+                  if (requestId) setContentPlanProgress(requestId, "작업 중단됨", "사용자가 콘텐츠 기획 생성을 중단했습니다.", "cancelled");
+                  return;
+                }
                 if (requestId) setContentPlanProgress(requestId, "서버 처리 오류", error instanceof Error ? error.message : "Unknown server error.", "error");
                 console.error("[PICKSY] Storyboard generation handler failed:", error);
                 res.statusCode = 500;
