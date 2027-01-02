@@ -1,13 +1,6 @@
 import SwiftUI
 import AppKit
 
-struct ComfyUiClientStatus: Decodable {
-    let status: String
-    let url: String
-    let managedByPicksy: Bool
-    let message: String
-}
-
 struct YouTubeClientStatus: Decodable {
     let configured: Bool
     let connected: Bool
@@ -21,10 +14,6 @@ final class StudioController: ObservableObject {
     @Published var isRunning = false
     @Published var isBusy = false
     @Published var status = "서버 상태 확인 중"
-    @Published var comfyStatus = "확인 중"
-    @Published var comfyUrl = "http://127.0.0.1:8188"
-    @Published var comfyManagedByPicksy = false
-    @Published var comfyMessage = "ComfyUI 상태를 확인하고 있습니다."
     @Published var youtubeConnected = false
     @Published var youtubeConfigured = false
     @Published var youtubeChannel = ""
@@ -42,7 +31,6 @@ final class StudioController: ObservableObject {
 
     init() {
         refreshStatus()
-        refreshComfyStatus()
         refreshYouTubeStatus()
         startLogMonitoring()
         youtubePollTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -51,7 +39,6 @@ final class StudioController: ObservableObject {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshStatus()
-                self?.refreshComfyStatus()
             }
         }
     }
@@ -71,7 +58,7 @@ final class StudioController: ObservableObject {
 
     private func refreshFileLogs() {
         let files = [
-            (projectPath + "/logs/client-server.log", "【Vite / ComfyUI】", serverLogOffset),
+            (projectPath + "/logs/client-server.log", "【Vite 서버】", serverLogOffset),
             (projectPath + "/logs/client-installer.log", "【Client 安装】", installerLogOffset)
         ]
         for (path, label, oldOffset) in files {
@@ -124,28 +111,6 @@ final class StudioController: ObservableObject {
         } catch {
             status = "상태 확인 실패"
         }
-    }
-
-    func refreshComfyStatus() {
-        guard let url = URL(string: "http://127.0.0.1:5173/api/comfyui/status") else { return }
-        URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
-            Task { @MainActor in
-                guard let self else { return }
-                guard error == nil, let data,
-                      let response = response as? HTTPURLResponse,
-                      (200...299).contains(response.statusCode),
-                      let result = try? JSONDecoder().decode(ComfyUiClientStatus.self, from: data) else {
-                    self.comfyStatus = "연결 안 됨"
-                    self.comfyManagedByPicksy = false
-                    self.comfyMessage = "PICKSY 서버가 실행 중인지 확인하세요."
-                    return
-                }
-                self.comfyStatus = result.status
-                self.comfyUrl = result.url
-                self.comfyManagedByPicksy = result.managedByPicksy
-                self.comfyMessage = result.message
-            }
-        }.resume()
     }
 
     func refreshYouTubeStatus() {
@@ -224,28 +189,6 @@ final class StudioController: ObservableObject {
         echo "Node: $NODE_BIN"
         echo "npm:  $NPM_BIN"
         echo '[1/7] 생성 작업 상태 확인'
-        # If ComfyUI is listening, its queue must be readable before proceeding.
-        COMFY_PID=$(lsof -tiTCP:8188 -sTCP:LISTEN | head -n 1 || true)
-        if [ -n "$COMFY_PID" ]; then
-          QUEUE_JSON=$(curl -fsS --max-time 5 http://127.0.0.1:8188/queue 2>/dev/null || true)
-          if [ -z "$QUEUE_JSON" ]; then
-            echo 'ComfyUI는 실행 중이지만 작업 상태를 확인할 수 없어 업데이트를 중단했습니다.'
-            echo 'ComfyUI 상태를 복구한 뒤 다시 시도하세요. 기존 서버는 종료하지 않았습니다.'
-            exit 2
-          fi
-          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo UNKNOWN)
-          if [ "$QUEUE_BUSY" = "UNKNOWN" ]; then
-            echo 'ComfyUI 작업 상태 응답을 해석할 수 없어 업데이트를 중단했습니다.'
-            exit 2
-          fi
-          if [ "$QUEUE_BUSY" = "1" ]; then
-            echo 'ComfyUI 생성 작업이 진행 중이어서 업데이트를 중단했습니다.'
-            echo '영상 생성이 완전히 끝난 뒤 다시 업데이트해 주세요. 서버와 생성 작업은 유지됩니다.'
-            exit 2
-          fi
-        else
-          echo 'ComfyUI가 실행 중이 아니므로 진행 중인 생성 작업은 없습니다.'
-        fi
         echo '[2/7] 기존 PICKSY 서버 종료'
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
         if [ -n "$PIDS" ]; then kill $PIDS; sleep 2; fi
@@ -282,19 +225,6 @@ final class StudioController: ObservableObject {
 
     func stopServer() {
         runCommand("서버 중지", command: """
-        COMFY_PID=$(lsof -tiTCP:8188 -sTCP:LISTEN | head -n 1 || true)
-        if [ -n "$COMFY_PID" ]; then
-          QUEUE_JSON=$(curl -fsS --max-time 5 http://127.0.0.1:8188/queue 2>/dev/null || true)
-          if [ -z "$QUEUE_JSON" ]; then
-            echo "ComfyUI 작업 상태를 확인할 수 없어 서버 중지를 차단했습니다."
-            exit 2
-          fi
-          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo UNKNOWN)
-          if [ "$QUEUE_BUSY" != "0" ]; then
-            echo "ComfyUI 생성 작업 중이거나 상태 확인에 실패해 서버 중지를 차단했습니다."
-            exit 2
-          fi
-        fi
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
         if [ -n "$PIDS" ]; then kill $PIDS; echo "PICKSY 서버 종료 요청 완료"; else echo "실행 중인 서버가 없습니다"; fi
         """)
@@ -313,8 +243,7 @@ final class StudioController: ObservableObject {
 final class PICKSYApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    // Closing or updating the Client must not terminate an active Vite/ComfyUI
-    // generation. Server shutdown is an explicit user action from the Client.
+    // Closing or updating the Client does not terminate the local PICKSY server.
 }
 
 @main
@@ -332,16 +261,6 @@ struct PICKSYStudioClientApp: App {
 
 struct ClientView: View {
     @StateObject private var controller = StudioController()
-
-    private var comfyLabel: String {
-        switch controller.comfyStatus {
-        case "ready": return "실행 중"
-        case "starting", "checking": return "시작 중"
-        case "stopped": return "중지됨"
-        case "error": return "오류"
-        default: return controller.comfyStatus
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -418,34 +337,6 @@ struct ClientView: View {
                 .font(.callout)
             }
 
-            GroupBox("ComfyUI 서버") {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Label(comfyLabel, systemImage: controller.comfyStatus == "ready" ? "checkmark.circle.fill" : "server.rack")
-                            .foregroundStyle(controller.comfyStatus == "ready" ? .green : .secondary)
-                        Spacer()
-                        Button("상태 새로고침") { controller.refreshComfyStatus() }
-                            .buttonStyle(.bordered)
-                    }
-                    HStack {
-                        Text("주소")
-                        Spacer()
-                        Text(controller.comfyUrl).foregroundStyle(.secondary).textSelection(.enabled)
-                    }
-                    HStack {
-                        Text("실행 관리")
-                        Spacer()
-                        Text(controller.comfyManagedByPicksy ? "PICKSY가 실행 관리 중" : "외부 실행 또는 미관리")
-                            .foregroundStyle(.secondary)
-                    }
-                    Text(controller.comfyMessage)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .font(.callout)
-            }
-
             HStack {
                 Text("작업 로그").font(.headline)
                 Spacer()
@@ -478,7 +369,6 @@ struct ClientView: View {
                 Spacer()
                 Button("상태 새로고침") {
                     controller.refreshStatus()
-                    controller.refreshComfyStatus()
                     controller.refreshYouTubeStatus()
                 }.buttonStyle(.link)
             }
