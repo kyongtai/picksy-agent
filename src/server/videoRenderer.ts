@@ -11,6 +11,7 @@ type RenderRequest = {
   productImage?: string;
   sceneImages?: Array<string | null>;
   sceneVideoIds?: Array<string | null>;
+  veoVideoIds?: string[];
 };
 const backgrounds = ["0x182235", "0x202b32", "0x292438", "0x1e302e", "0x182235"];
 
@@ -55,6 +56,42 @@ function decodeProductImage(value: unknown): { bytes: Buffer; extension: string 
 
 export async function renderShortVideo(input: unknown): Promise<Buffer> {
   const data = input as RenderRequest;
+  if (Array.isArray(data?.veoVideoIds) && data.veoVideoIds.length === 2) {
+    const ids = data.veoVideoIds;
+    if (ids.some(id => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id))) {
+      throw new Error("Exactly two valid Veo clip IDs are required.");
+    }
+    const { access } = await import("node:fs/promises");
+    const clips = ids.map(id => join(process.cwd(), ".picksy-media", id + ".mp4"));
+    for (const clip of clips) {
+      try { await access(clip); }
+      catch { throw new Error("A generated Veo clip is missing from local media storage. Generate both clips again."); }
+    }
+    const work = await mkdtemp(join(tmpdir(), "picksy-veo-render-"));
+    try {
+      const output = join(work, "picksy-veo-short.mp4");
+      const graph = "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[v0];" +
+        "[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1[v1];" +
+        "[v0][0:a][v1][1:a]concat=n=2:v=1:a=1[outv][outa]";
+      const graphPath = join(work, "filter.txt");
+      await writeFile(graphPath, graph, "utf8");
+      await run("ffmpeg", [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-i", clips[0], "-i", clips[1],
+        "-filter_complex_script", graphPath, "-map", "[outv]", "-map", "[outa]",
+        "-t", "8", "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", output
+      ]);
+      return await readFile(output);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown Veo render error.";
+      if (message.includes("ENOENT")) throw new Error("FFmpeg is not installed. Install it with: brew install ffmpeg");
+      throw error;
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
   if (!data || !Array.isArray(data.scenes) || data.scenes.length !== 5) {
     throw new Error("A saved five-scene storyboard is required.");
   }
