@@ -84,46 +84,61 @@ async function analyzeWithAgentPlatform(
   const endpoint = "https://aiplatform.googleapis.com/v1/projects/" +
     encodeURIComponent(project) + "/locations/" + location +
     "/publishers/google/models/" + model + ":generateContent";
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + auth.token,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
-      generationConfig: {
-        temperature: 0.15,
-        maxOutputTokens: 3500,
-        responseMimeType: "application/json"
+  let lastParseError = "";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const retryInstruction = attempt === 0 ? "" :
+      "\\n\\nIMPORTANT: Your previous response was not valid JSON. Return one complete, syntactically valid JSON object only. Do not use Markdown fences, comments, trailing commas, or explanatory text. Keep the response concise and include only the required product fields.";
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + auth.token,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system + retryInstruction }] },
+        contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 8192,
+          responseMimeType: "application/json"
+        }
+      }),
+      signal: AbortSignal.timeout(90000)
+    });
+    const raw = await response.text();
+    if (!response.ok) {
+      throw new Error("Google Agent Platform Gemini request failed (HTTP " + response.status + "): " + raw.slice(0, 900));
+    }
+    let payload: {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
+      promptFeedback?: { blockReason?: string };
+    };
+    try { payload = JSON.parse(raw) as typeof payload; }
+    catch { throw new Error("Google Agent Platform returned invalid JSON."); }
+    const output = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim() || "";
+    if (!output) {
+      throw new Error("Google Agent Platform returned no analysis text. " +
+        (payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason || "Empty model response."));
+    }
+    const unfenced = output.replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "").trim();
+    const first = unfenced.indexOf("{");
+    const last = unfenced.lastIndexOf("}");
+    if (first >= 0 && last > first) {
+      try {
+        const parsed = JSON.parse(unfenced.slice(first, last + 1)) as { products?: Array<Record<string, unknown>> };
+        if (Array.isArray(parsed.products)) return parsed;
+        lastParseError = "JSON object is missing a products array.";
+      } catch (error) {
+        lastParseError = error instanceof Error ? error.message : "Invalid JSON syntax.";
       }
-    }),
-    signal: AbortSignal.timeout(90000)
-  });
-  const raw = await response.text();
-  if (!response.ok) {
-    throw new Error("Google Agent Platform Gemini request failed (HTTP " + response.status + "): " + raw.slice(0, 900));
+    } else {
+      lastParseError = "Response did not contain a complete JSON object.";
+    }
+    if (payload.candidates?.[0]?.finishReason === "MAX_TOKENS") {
+      lastParseError = "Gemini output was truncated at the token limit.";
+    }
   }
-  let payload: {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
-    promptFeedback?: { blockReason?: string };
-  };
-  try { payload = JSON.parse(raw) as typeof payload; }
-  catch { throw new Error("Google Agent Platform returned invalid JSON."); }
-  const output = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim() || "";
-  if (!output) {
-    throw new Error("Google Agent Platform returned no analysis text. " +
-      (payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason || "Empty model response."));
-  }
-  const first = output.indexOf("{");
-  const last = output.lastIndexOf("}");
-  if (first < 0 || last <= first) throw new Error("Gemini response did not contain a JSON product analysis.");
-  try {
-    return JSON.parse(output.slice(first, last + 1)) as { products?: Array<Record<string, unknown>> };
-  } catch {
-    throw new Error("Gemini returned malformed product-analysis JSON.");
-  }
+  throw new Error("Gemini returned malformed product-analysis JSON after one retry: " + lastParseError);
 }
 
 export async function discoverProducts(
