@@ -61,7 +61,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
   const scenes = data.scenes.map(scene => ({
     onScreen: safeText(
       typeof scene?.onScreen === "string"
-        ? scene.onScreen.replace(/[\\r\\n]+/g, " ").split(/\\s+/).filter(Boolean).slice(0, 5).join(" ").slice(0, 38)
+        ? scene.onScreen.replace(/[\r\n]+/g, " ").split(/\s+/).filter(Boolean).slice(0, 5).join(" ").slice(0, 38)
         : "",
       " ",
       40
