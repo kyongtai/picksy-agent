@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -58,9 +58,16 @@ export async function ensureComfyUiStarted(): Promise<ComfyStatus> {
       return getComfyUiStatus();
     }
     state = { status: "starting", url: config.url, managedByPicksy: false, message: "Starting local ComfyUI. First startup may take a little while." };
-    child = spawn(config.pythonPath, ["main.py", "--listen", "127.0.0.1", "--port", config.port], { cwd: config.installDir, env: { ...process.env, PYTHONUNBUFFERED: "1" }, stdio: ["ignore", "pipe", "pipe"] });
-    child.stdout?.on("data", chunk => console.info("[PICKSY][ComfyUI]", String(chunk).trimEnd()));
-    child.stderr?.on("data", chunk => console.warn("[PICKSY][ComfyUI]", String(chunk).trimEnd()));
+    // Keep ComfyUI independent from Vite/Client restarts so active Wan renders survive.
+    const comfyLog = createWriteStream(join(config.installDir, "picksy-comfyui.log"), { flags: "a" });
+    child = spawn(config.pythonPath, ["main.py", "--listen", "127.0.0.1", "--port", config.port], {
+      cwd: config.installDir,
+      env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      detached: true,
+      stdio: ["ignore", comfyLog, comfyLog]
+    });
+    child.unref();
+    child.once("close", () => comfyLog.end());
     child.once("error", error => { state = { status: "error", url: config.url, managedByPicksy: false, message: "Could not start ComfyUI: " + error.message }; child = null; startPromise = null; });
     child.once("exit", (code, signal) => { console.info("[PICKSY] Managed ComfyUI exited:", code, signal); child = null; if (state.status !== "error") state = { status: "stopped", url: config.url, managedByPicksy: false, message: "ComfyUI process stopped." }; startPromise = null; });
     if (await waitUntilReady(config.url, 180_000)) state = { status: "ready", url: config.url, managedByPicksy: true, message: "ComfyUI started and is ready." };
