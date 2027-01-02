@@ -109,14 +109,14 @@ export async function generateVeoTestClips(raw: unknown) {
     "Create a polished, photorealistic 4-second vertical 9:16 social video ad shot. Native synchronized audio is required: natural ambient sound and a short, clear American-English voiceover. No music lyrics.",
     "Show a relatable everyday frustration involving generic " + category + " use. Do not show the shortlisted brand or product. One continuous cinematic take, realistic human action, premium commercial lighting, clear subject, natural sound design.",
     "Storyboard direction: " + scene(data.scenes[0]?.visual) + ". " + scene(data.scenes[1]?.visual),
-    "Voiceover idea: " + scene(data.scenes[0]?.narration) + " " + scene(data.scenes[1]?.narration),
+    "Speak this concise American-English voiceover clearly: Still dealing with everyday " + category + " hassles?",
     "Avoid logos, text, subtitles, watermarks, split screens, montage, exaggerated failures, unsafe behavior, and unsupported claims."
   ].join("\n");
   const solutionPrompt = [
     "Create a polished, photorealistic 4-second vertical 9:16 social video ad shot. Native synchronized audio is required: natural ambient sound and a short, clear American-English voiceover. No music lyrics.",
     "Show a satisfying, believable problem-to-solution lifestyle moment in the " + category + " category. The exact recommended product does not need to appear; use generic unbranded visuals only. Premium commercial cinematography, natural human movement, coherent continuous shot.",
     "Storyboard direction: " + [2,3,4].map(i => scene(data.scenes[i]?.visual)).filter(Boolean).join(". "),
-    "Voiceover idea: " + [2,3,4].map(i => scene(data.scenes[i]?.narration)).filter(Boolean).join(" "),
+    "Speak this concise American-English voiceover clearly: Try this instead. Find the product link in our bio.",
     "The recommendation is " + product + ". End with a clear spoken CTA: Try this instead. Link in bio. Do not render text, logos, subtitles, or watermarks."
   ].join("\n");
   const first = await generateClip(problemPrompt, token, project, bucket, 1);
