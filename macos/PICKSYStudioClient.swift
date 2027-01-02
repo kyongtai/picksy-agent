@@ -222,19 +222,29 @@ final class StudioController: ObservableObject {
         fi
         echo "Node: $NODE_BIN"
         echo "npm:  $NPM_BIN"
-        echo '[1/7] 기존 PICKSY 서버 종료'
+        echo '[1/7] 생성 작업 상태 확인'
+        QUEUE_JSON=$(curl -fsS --max-time 2 http://127.0.0.1:8188/queue 2>/dev/null || true)
+        if [ -n "$QUEUE_JSON" ]; then
+          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo 0)
+          if [ "$QUEUE_BUSY" = "1" ]; then
+            echo 'ComfyUI 생성 작업이 진행 중이어서 업데이트를 중단했습니다.'
+            echo '영상 생성이 완전히 끝난 뒤 다시 업데이트해 주세요. 서버와 생성 작업은 유지됩니다.'
+            exit 2
+          fi
+        fi
+        echo '[2/7] 기존 PICKSY 서버 종료'
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
         if [ -n "$PIDS" ]; then kill $PIDS; sleep 2; fi
-        echo '[2/7] GitHub main 최신 코드 받기'
+        echo '[3/7] GitHub main 최신 코드 받기'
         git pull --ff-only origin main || exit 1
-        echo '[3/7] 필요한 패키지 설치 및 확인'
+        echo '[4/7] 필요한 패키지 설치 및 확인'
         "$NPM_BIN" install --no-audit --no-fund || exit 1
-        echo '[4/7] 빌드 검사'
+        echo '[5/7] 빌드 검사'
         "$NPM_BIN" run build || exit 1
-        echo '[5/7] 업데이트된 PICKSY 실행 클라이언트 설치 및 재실행'
+        echo '[6/7] 업데이트된 PICKSY 실행 클라이언트 설치 및 재실행'
         mkdir -p logs
         /bin/bash macos/install-client.sh >> logs/client-installer.log 2>&1 || { tail -n 60 logs/client-installer.log; exit 1; }
-        echo '[6/7] PICKSY 서버 실행'
+        echo '[7/7] PICKSY 서버 실행'
         (nohup "$NPM_BIN" run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
         echo 'PICKSY 서버 준비 확인 중…'
         READY=0
@@ -247,7 +257,7 @@ final class StudioController: ObservableObject {
           tail -n 60 logs/client-server.log
           exit 1
         fi
-        echo '[7/7] 새 PICKSY Studio 웹 화면 열기'
+        echo '[8/8] 새 PICKSY Studio 웹 화면 열기'
         open http://127.0.0.1:5173
         lsof -iTCP:5173 -sTCP:LISTEN
         """
@@ -256,6 +266,14 @@ final class StudioController: ObservableObject {
 
     func stopServer() {
         runCommand("서버 중지", command: """
+        QUEUE_JSON=$(curl -fsS --max-time 2 http://127.0.0.1:8188/queue 2>/dev/null || true)
+        if [ -n "$QUEUE_JSON" ]; then
+          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo 0)
+          if [ "$QUEUE_BUSY" = "1" ]; then
+            echo "ComfyUI 생성 작업 중에는 서버를 중지할 수 없습니다. 생성 완료 후 다시 시도하세요."
+            exit 2
+          fi
+        fi
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
         if [ -n "$PIDS" ]; then kill $PIDS; echo "PICKSY 서버 종료 요청 완료"; else echo "실행 중인 서버가 없습니다"; fi
         """)
@@ -274,15 +292,8 @@ final class StudioController: ObservableObject {
 final class PICKSYApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        guard let url = URL(string: "http://127.0.0.1:5173/api/shutdown") else { return }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 2
-        let semaphore = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: request) { _, _, _ in semaphore.signal() }.resume()
-        _ = semaphore.wait(timeout: .now() + 2.2)
-    }
+    // Closing or updating the Client must not terminate an active Vite/ComfyUI
+    // generation. Server shutdown is an explicit user action from the Client.
 }
 
 @main
