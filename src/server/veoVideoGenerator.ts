@@ -51,7 +51,7 @@ async function cleanupExpiredVeoClips(mediaDir: string) {
   const expiry = Date.now() - 24 * 60 * 60 * 1000;
   try {
     for (const name of await readdir(mediaDir)) {
-      if (!/^[0-9a-f-]{36}\\.mp4$/i.test(name)) continue;
+      if (!/^[0-9a-f-]{36}\.mp4$/i.test(name)) continue;
       const path = join(mediaDir, name);
       try {
         const info = await stat(path);
@@ -111,8 +111,9 @@ export async function generateVeoTestClips(raw: unknown) {
   if (!Array.isArray(data?.scenes) || data.scenes.length !== 5) throw new Error("Save a complete five-scene storyboard before generating Veo clips.");
   const account = credentials();
   const project = process.env.GOOGLE_CLOUD_PROJECT || account.project_id;
-  const bucket = process.env.GOOGLE_CLOUD_STORAGE_BUCKET;
-  if (!bucket) throw new Error("Add GOOGLE_CLOUD_STORAGE_BUCKET (an existing bucket name) to PICKSY .env.local.");
+  const mediaDir = resolve(process.cwd(), ".picksy-media", "veo");
+  await mkdir(mediaDir, { recursive: true });
+  await cleanupExpiredVeoClips(mediaDir);
   const token = await accessToken(account);
   const category = String(data.category || "everyday kitchen").slice(0, 100);
   const product = String(data.productName || "the recommended product").slice(0, 160);
