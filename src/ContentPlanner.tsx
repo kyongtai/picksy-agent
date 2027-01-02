@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, FileText, RotateCcw, Save, WandSparkles, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
 import type { ProductCandidate } from "./types";
+import YoutubePublisher from "./YouTubePublisher";
 
 type Scene = { time: string; visual: string; narration: string; onScreen: string };
 type Plan = { title: string; hook: string; script: string; scenes: Scene[]; updatedAt: string };
@@ -529,5 +530,6 @@ export default function ContentPlanner({ products }: Props) {
       {saved && !videoUrl && <p className="render-note">30초 세로형 초안으로 렌더링합니다. 저장된 Wan 영상은 장면별로 사용하고, 없는 장면만 이미지로 대체합니다. 음성 오디오는 아직 포함되지 않습니다.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
+    <YoutubePublisher videoUrl={videoUrl} title={plan.title} productName={product.name} asin={product.asin} />
   </div>;
 }
