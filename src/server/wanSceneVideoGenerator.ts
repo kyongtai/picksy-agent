@@ -171,6 +171,27 @@ export async function generateWanSceneVideo(raw: unknown) {
       if (output) break;
     }
     if (!output) throw new Error("Wan 2.2 generation timed out after 90 minutes or produced no MP4/WebM output.");
+
+    // ComfyUI may expose the output in history slightly before its execution
+    // queue is fully idle. Do not release the single-job lock until this
+    // prompt has left both the running and pending queues.
+    const queueIdleDeadline = Date.now() + 3 * 60 * 1000;
+    while (Date.now() < queueIdleDeadline) {
+      const queueResponse = await fetch(baseUrl + "/queue", { cache: "no-store" });
+      if (queueResponse.ok) {
+        const queue = await queueResponse.json() as { queue_running?: unknown[]; queue_pending?: unknown[] };
+        const promptId = queuedData.prompt_id;
+        const stillQueued = [queue.queue_running || [], queue.queue_pending || []]
+          .some(items => JSON.stringify(items).includes(promptId));
+        if (!stillQueued) break;
+      }
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 2000));
+    }
+    if (Date.now() >= queueIdleDeadline) {
+      throw new Error("Wan 2.2 produced the video, but ComfyUI did not become idle. The saved scene is retained; retry the remaining scenes after ComfyUI is idle.");
+    }
+    // Give ComfyUI a short settle interval before the next scene is submitted.
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 2000));
     updateWanProgress(jobId, { step: 20, max: 20, percent: 100, status: "downloading" });
 
     const fileUrl = new URL(baseUrl + "/api/view");
