@@ -35,6 +35,19 @@ export default defineConfig(({ mode }) => {
             console.info("[PICKSY] ComfyUI startup:", status.status, status.message);
             if (status.status === "ready") resumePendingWanBatches();
           });
+          server.middlewares.use("/api/shutdown", (req, res) => {
+            if (req.method !== "POST") { res.statusCode = 405; res.end("Method not allowed."); return; }
+            const host = req.headers.host || "";
+            if (host !== "127.0.0.1:5173" && host !== "localhost:5173") {
+              res.statusCode = 403; res.end("Local requests only."); return;
+            }
+            res.statusCode = 202;
+            res.setHeader("Content-Type", "application/json");
+            res.end(JSON.stringify({ status: "shutting-down" }));
+            stopManagedComfyUi();
+            server.httpServer?.close(() => process.exit(0));
+            setTimeout(() => process.exit(0), 1200).unref();
+          });
           server.httpServer?.once("close", stopManagedComfyUi);
           process.once("exit", stopManagedComfyUi);
           server.middlewares.use("/api/comfyui/status", (req, res) => {
