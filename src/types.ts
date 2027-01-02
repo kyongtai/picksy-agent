@@ -6,6 +6,8 @@ export type Verification = {
   affiliateEligible: boolean;
 };
 
+export type AIReview = { status: "pending" | "passed" | "warning" | "blocked" | "error"; summary: string; checkedAt?: string; checks: Record<"listingVerified" | "factsSourced" | "assetRightsVerified" | "safetyChecked" | "affiliateEligible", "pass" | "warning" | "block">; evidence: string[]; };
+
 export type ProductCandidate = {
   id: string;
   name: string;
@@ -23,6 +25,7 @@ export type ProductCandidate = {
     repeatability: number;
   };
   verification: Verification;
+  aiReview?: AIReview;
   status: "Candidate" | "Shortlisted" | "Rejected";
   createdAt: string;
 };
@@ -66,9 +69,9 @@ export function hardFilterIssues(product: Pick<ProductCandidate, "asin" | "url" 
   let host = "";
   try { host = new URL(product.url).hostname.toLowerCase(); } catch { /* missing or invalid URL */ }
   if (!(host === "amazon.com" || host.endsWith(".amazon.com"))) issues.push("A valid Amazon.com listing URL is required");
-  for (const key of Object.keys(verificationLabels) as (keyof Verification)[]) {
-    if (!product.verification?.[key]) issues.push(verificationLabels[key]);
-  }
+  const review = (product as { aiReview?: AIReview }).aiReview;
+  if (!review || review.status === "pending") issues.push("AI product review is still running");
+  if (review?.status === "blocked") issues.push("AI review found a blocking product risk");
   return issues;
 }
 
