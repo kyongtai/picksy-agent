@@ -26,7 +26,7 @@ export type ProductCandidate = {
   };
   verification: Verification;
   aiReview?: AIReview;
-  status: "Candidate" | "Shortlisted" | "Rejected";
+  status: "Candidate" | "Shortlisted" | "InProduction" | "Produced" | "Rejected";
   createdAt: string;
 };
 
@@ -72,6 +72,9 @@ export function hardFilterIssues(product: Pick<ProductCandidate, "asin" | "url" 
   const review = (product as { aiReview?: AIReview }).aiReview;
   if (!review || review.status === "pending") issues.push("AI product review is still running");
   if (review?.status === "blocked") issues.push("AI review found a blocking product risk");
+  if (!product.verification.assetRightsVerified) issues.push("Generated scene media rights and sources must be checked");
+  if (!product.verification.safetyChecked) issues.push("Safety, recall and counterfeit risks must be checked");
+  if (!product.verification.affiliateEligible) issues.push("Affiliate eligibility must be confirmed");
   return issues;
 }
 
