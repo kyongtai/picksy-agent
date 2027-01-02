@@ -4,6 +4,7 @@ import { generateContentPlan } from "./src/server/planGenerator";
 import { renderShortVideo } from "./src/server/videoRenderer";
 import { generateSceneImage } from "./src/server/sceneImageGenerator";
 import { generateWanSceneVideo, getWanProgress, readWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
+import { enqueueWanBatch, getWanBatch, retryWanBatch, resumePendingWanBatches } from "./src/server/wanBatchManager";
 import { generateProductReferenceImage } from "./src/server/productReferenceGenerator";
 import { ensureComfyUiStarted, getComfyUiStatus, stopManagedComfyUi } from "./src/server/comfyUiManager";
 
@@ -19,6 +20,7 @@ export default defineConfig(({ mode }) => {
         name: "picksy-local-ai-api",
         configureServer(server) {
           void ensureComfyUiStarted().then(status => console.info("[PICKSY] ComfyUI startup:", status.status, status.message));
+          resumePendingWanBatches();
           server.httpServer?.once("close", stopManagedComfyUi);
           process.once("exit", stopManagedComfyUi);
           server.middlewares.use("/api/comfyui/status", (req, res) => {
@@ -196,6 +198,30 @@ export default defineConfig(({ mode }) => {
             });
           });
 
+          server.middlewares.use("/api/wan-batch", (req, res) => {
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            if (req.method === "GET") {
+              const id = new URL(req.url || "/", "http://localhost").searchParams.get("id") || "";
+              const batch = getWanBatch(id);
+              res.statusCode = batch ? 200 : 404;
+              res.end(JSON.stringify(batch || { error: "Wan batch not found." }));
+              return;
+            }
+            if (req.method !== "POST") { res.statusCode = 405; res.end(JSON.stringify({ error: "Method not allowed." })); return; }
+            const origin = req.headers.origin;
+            const host = req.headers.host;
+            try { if (!origin || !host || new URL(origin).host !== host) throw new Error("Invalid origin"); }
+            catch { res.statusCode = 403; res.end(JSON.stringify({ error: "Request origin not allowed." })); return; }
+            let body = "";
+            let tooLarge = false;
+            req.on("data", chunk => { body += chunk; if (body.length > 50000 && !tooLarge) { tooLarge = true; res.statusCode = 413; res.end(JSON.stringify({ error: "Wan batch request is too large." })); req.destroy(); } });
+            req.on("end", () => {
+              if (tooLarge) return;
+              try { const payload = JSON.parse(body); const batch = payload.action === "retry" ? retryWanBatch(String(payload.id || "")) : enqueueWanBatch(payload); res.statusCode = 202; res.end(JSON.stringify(batch)); }
+              catch (error) { res.statusCode = 400; res.end(JSON.stringify({ error: error instanceof Error ? error.message : "Could not start Wan batch." })); }
+            });
+          });
           server.middlewares.use("/api/wan-progress/", (req, res) => {
             if (req.method !== "GET") { res.statusCode = 405; res.end("Method not allowed."); return; }
             const jobId = (req.url || "").split("?")[0].split("/").filter(Boolean).pop() || "";
