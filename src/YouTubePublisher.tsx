@@ -17,13 +17,15 @@ export default function YoutubePublisher({ videoUrl, title, productName, asin }:
   const [message, setMessage] = useState("");
   const [uploadedUrl, setUploadedUrl] = useState("");
 
-  const refreshStatus = async () => {
+  const refreshStatus = async (): Promise<YoutubeStatus | null> => {
     try {
       const response = await fetch("/api/youtube/status", { cache: "no-store" });
       const data = await response.json() as YoutubeStatus;
       setStatus(data);
+      return data;
     } catch {
       setStatus(current => ({ ...current, message: "PICKSY 로컬 서버에 연결할 수 없습니다." }));
+      return null;
     }
   };
   useEffect(() => { void refreshStatus(); }, []);
@@ -65,8 +67,12 @@ As an Amazon Associate, I earn from qualifying purchases.
     let attempts = 0;
     const timer = window.setInterval(async () => {
       attempts += 1;
-      await refreshStatus();
-      if (attempts >= 40) {
+      const latest = await refreshStatus();
+      if (latest?.connected) {
+        window.clearInterval(timer);
+        setConnecting(false);
+        setMessage("YouTube 채널 연결이 완료되었습니다.");
+      } else if (attempts >= 40) {
         window.clearInterval(timer);
         setConnecting(false);
         setMessage("인증 대기 시간이 끝났습니다. Google 인증 창을 확인한 뒤 다시 상태를 확인하세요.");
@@ -77,7 +83,7 @@ As an Amazon Associate, I earn from qualifying purchases.
   const upload = async () => {
     if (!videoUrl || !status.connected || uploading) return;
     const affiliate = affiliateLink.trim();
-    if (!/^https:\/\/(www\\.)?amazon\\.com\//i.test(affiliate) && !/^https:\/\/amzn\.to\//i.test(affiliate)) {
+    if (!/^https:\/\/(www\.)?amazon\.com\//i.test(affiliate) && !/^https:\/\/amzn\.to\//i.test(affiliate)) {
       setMessage("Amazon Associates 추적 링크를 입력하세요. amazon.com 또는 amzn.to 링크를 사용할 수 있습니다.");
       return;
     }
