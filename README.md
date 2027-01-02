@@ -51,3 +51,10 @@ Before using the Wan button:
 The service submits one scene at a time, polls ComfyUI history, and stores the resulting local clips under `.picksy-media/`. The Render MP4 action uses those clips when all five are available. Generated clips are local working files and must not be committed.
 
 **Important:** the API workflow JSON and prompt node ID are specific to the workflow exported from the user's ComfyUI instance. Do not guess the node ID. The first end-to-end test should generate only one scene before attempting all five.
+
+## Wan 2.2 generation recovery
+
+- Wan scene progress and completed media IDs are persisted locally in `.picksy-media/wan-jobs.json`.
+- The browser stores the active scene job ID in local storage and restores its progress/result when the Content Planner is reopened.
+- If a five-scene batch is interrupted while the page is away, completed scenes are retained; select **Continue remaining Wan scenes** to generate only the missing scenes.
+- The local ComfyUI process and PICKSY local server must remain running. Closing the browser tab does not itself stop a ComfyUI job, but stopping the Mac, ComfyUI, or the PICKSY server can interrupt recovery.
