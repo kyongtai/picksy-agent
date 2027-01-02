@@ -120,7 +120,7 @@ async function analyzeWithAgentPlatform(
       throw new Error("Google Agent Platform returned no analysis text. " +
         (payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason || "Empty model response."));
     }
-    const unfenced = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+  const unfenced = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
     const first = unfenced.indexOf("{");
     const last = unfenced.lastIndexOf("}");
     if (first >= 0 && last > first) {
@@ -175,7 +175,7 @@ async function analyzeWithOpenRouter(
   catch { throw new Error("OpenRouter returned an invalid response envelope."); }
   const content = payload.choices?.[0]?.message?.content;
   const output = (typeof content === "string" ? content : Array.isArray(content) ? content.map(part => part.text || "").join("") : "").trim();
-  const unfenced = output.replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "").trim();
+  const unfenced = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
   const first = unfenced.indexOf("{");
   const last = unfenced.lastIndexOf("}");
   if (first < 0 || last <= first) throw new Error("OpenRouter fallback did not return a complete JSON object.");
