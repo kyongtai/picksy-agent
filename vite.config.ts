@@ -19,8 +19,10 @@ export default defineConfig(({ mode }) => {
       {
         name: "picksy-local-ai-api",
         configureServer(server) {
-          void ensureComfyUiStarted().then(status => console.info("[PICKSY] ComfyUI startup:", status.status, status.message));
-          resumePendingWanBatches();
+          void ensureComfyUiStarted().then(status => {
+            console.info("[PICKSY] ComfyUI startup:", status.status, status.message);
+            if (status.status === "ready") resumePendingWanBatches();
+          });
           server.httpServer?.once("close", stopManagedComfyUi);
           process.once("exit", stopManagedComfyUi);
           server.middlewares.use("/api/comfyui/status", (req, res) => {
