@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { generateContentPlan } from "./src/server/planGenerator";
 import { renderShortVideo } from "./src/server/videoRenderer";
 import { generateSceneImage } from "./src/server/sceneImageGenerator";
-import { generateWanSceneVideo, readWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
+import { generateWanSceneVideo, getWanProgress, readWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
 import { generateProductReferenceImage } from "./src/server/productReferenceGenerator";
 
 export default defineConfig(({ mode }) => {
@@ -180,6 +180,16 @@ export default defineConfig(({ mode }) => {
                 }));
               }
             });
+          });
+
+          server.middlewares.use("/api/wan-progress/", (req, res) => {
+            if (req.method !== "GET") { res.statusCode = 405; res.end("Method not allowed."); return; }
+            const jobId = (req.url || "").split("?")[0].split("/").filter(Boolean).pop() || "";
+            const progress = getWanProgress(jobId);
+            res.statusCode = progress ? 200 : 404;
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(JSON.stringify(progress || { status: "starting", step: 0, max: 20, percent: 0 }));
           });
 
           server.middlewares.use("/api/generate-scene-video", (req, res) => {
