@@ -84,7 +84,9 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
         "-movflags", "+faststart", output
       ]);
       const rendered = await readFile(output);
-      // Veo source clips are temporary: remove them only after the final MP4 is safely rendered.\n      await Promise.all(clips.map(clip => rm(clip, { force: true })));\n      return rendered;
+      // Veo source clips are temporary: remove them only after the final MP4 is safely rendered.
+      await Promise.all(clips.map(clip => rm(clip, { force: true })));
+      return rendered;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown Veo render error.";
       if (message.includes("ENOENT")) throw new Error("FFmpeg is not installed. Install it with: brew install ffmpeg");
