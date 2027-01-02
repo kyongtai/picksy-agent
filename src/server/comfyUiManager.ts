@@ -9,84 +9,69 @@ type ComfyStatus = {
   managedByPicksy: boolean;
   message: string;
 };
-const baseUrl = (process.env.WAN_COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/$/, "");
-const installDir = resolve(process.env.PICKSY_COMFYUI_DIR || join(homedir(), "WanStudio", "ComfyUI"));
-const pythonPath = join(installDir, ".venv", "bin", "python");
+function settings() {
+  const url = (process.env.WAN_COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/$/, "");
+  const installDir = resolve(process.env.PICKSY_COMFYUI_DIR || join(homedir(), "WanStudio", "ComfyUI"));
+  return { url, installDir, pythonPath: join(installDir, ".venv", "bin", "python"), port: new URL(url).port || "8188" };
+}
 let child: ChildProcess | null = null;
 let startPromise: Promise<ComfyStatus> | null = null;
-let state: ComfyStatus = {
-  status: "checking",
-  url: baseUrl,
-  managedByPicksy: false,
-  message: "Checking local ComfyUI server."
-};
-
-async function isReady(): Promise<boolean> {
+let state: ComfyStatus = { status: "checking", url: "http://127.0.0.1:8188", managedByPicksy: false, message: "Checking local ComfyUI server." };
+async function isReady(url: string): Promise<boolean> {
   try {
-    const response = await fetch(baseUrl + "/system_stats", { signal: AbortSignal.timeout(1800) });
+    const response = await fetch(url + "/system_stats", { signal: AbortSignal.timeout(1800) });
     return response.ok;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
-
+async function waitUntilReady(url: string, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && child && child.exitCode === null) {
+    if (await isReady(url)) return true;
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 1500));
+  }
+  return await isReady(url);
+}
 export function getComfyUiStatus(): ComfyStatus {
   return { ...state, managedByPicksy: Boolean(child && child.exitCode === null) };
 }
-
 export async function ensureComfyUiStarted(): Promise<ComfyStatus> {
   if (startPromise) return startPromise;
   startPromise = (async () => {
-    if (await isReady()) {
-      state = { status: "ready", url: baseUrl, managedByPicksy: false, message: "ComfyUI is already running." };
+    const config = settings();
+    state = { ...state, url: config.url };
+    if (await isReady(config.url)) {
+      state = { status: "ready", url: config.url, managedByPicksy: Boolean(child), message: child ? "ComfyUI is running under PICKSY management." : "ComfyUI is already running." };
       return getComfyUiStatus();
     }
-    if (!existsSync(join(installDir, "main.py"))) {
-      state = { status: "error", url: baseUrl, managedByPicksy: false, message: "ComfyUI installation not found at " + installDir + ". Set PICKSY_COMFYUI_DIR if it is installed elsewhere." };
+    if (child && child.exitCode === null) {
+      state = { status: "starting", url: config.url, managedByPicksy: true, message: "ComfyUI is starting. Waiting for the server to become ready." };
+      if (await waitUntilReady(config.url, 180_000)) state = { status: "ready", url: config.url, managedByPicksy: true, message: "ComfyUI started and is ready." };
+      else state = { status: "error", url: config.url, managedByPicksy: true, message: "ComfyUI is still starting or failed to respond. Check the PICKSY server log; it will not launch a duplicate process." };
       return getComfyUiStatus();
     }
-    if (!existsSync(pythonPath)) {
-      state = { status: "error", url: baseUrl, managedByPicksy: false, message: "ComfyUI virtual environment Python not found: " + pythonPath };
+    if (!existsSync(join(config.installDir, "main.py"))) {
+      state = { status: "error", url: config.url, managedByPicksy: false, message: "ComfyUI installation not found at " + config.installDir + ". Set PICKSY_COMFYUI_DIR if installed elsewhere." };
       return getComfyUiStatus();
     }
-    state = { status: "starting", url: baseUrl, managedByPicksy: false, message: "Starting local ComfyUI. First startup may take a little while." };
-    child = spawn(pythonPath, ["main.py", "--listen", "127.0.0.1", "--port", new URL(baseUrl).port || "8188"], {
-      cwd: installDir,
-      env: { ...process.env, PYTHONUNBUFFERED: "1" },
-      stdio: ["ignore", "pipe", "pipe"]
-    });
+    if (!existsSync(config.pythonPath)) {
+      state = { status: "error", url: config.url, managedByPicksy: false, message: "ComfyUI virtual environment Python not found: " + config.pythonPath };
+      return getComfyUiStatus();
+    }
+    state = { status: "starting", url: config.url, managedByPicksy: false, message: "Starting local ComfyUI. First startup may take a little while." };
+    child = spawn(config.pythonPath, ["main.py", "--listen", "127.0.0.1", "--port", config.port], { cwd: config.installDir, env: { ...process.env, PYTHONUNBUFFERED: "1" }, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout?.on("data", chunk => console.info("[PICKSY][ComfyUI]", String(chunk).trimEnd()));
     child.stderr?.on("data", chunk => console.warn("[PICKSY][ComfyUI]", String(chunk).trimEnd()));
-    child.once("error", error => {
-      state = { status: "error", url: baseUrl, managedByPicksy: false, message: "Could not start ComfyUI: " + error.message };
-      child = null;
-      startPromise = null;
-    });
-    child.once("exit", (code, signal) => {
-      console.info("[PICKSY] Managed ComfyUI exited:", code, signal);
-      child = null;
-      if (state.status !== "error") state = { status: "stopped", url: baseUrl, managedByPicksy: false, message: "ComfyUI process stopped." };
-      startPromise = null;
-    });
-    const deadline = Date.now() + 180_000;
-    while (Date.now() < deadline && child) {
-      if (await isReady()) {
-        state = { status: "ready", url: baseUrl, managedByPicksy: true, message: "ComfyUI started and is ready." };
-        return getComfyUiStatus();
-      }
-      await new Promise(resolveDelay => setTimeout(resolveDelay, 1500));
-    }
-    if (child) state = { status: "error", url: baseUrl, managedByPicksy: true, message: "ComfyUI did not become ready within 3 minutes. Check the PICKSY server log." };
+    child.once("error", error => { state = { status: "error", url: config.url, managedByPicksy: false, message: "Could not start ComfyUI: " + error.message }; child = null; startPromise = null; });
+    child.once("exit", (code, signal) => { console.info("[PICKSY] Managed ComfyUI exited:", code, signal); child = null; if (state.status !== "error") state = { status: "stopped", url: config.url, managedByPicksy: false, message: "ComfyUI process stopped." }; startPromise = null; });
+    if (await waitUntilReady(config.url, 180_000)) state = { status: "ready", url: config.url, managedByPicksy: true, message: "ComfyUI started and is ready." };
+    else if (child) state = { status: "error", url: config.url, managedByPicksy: true, message: "ComfyUI did not become ready within 3 minutes. Check the PICKSY server log." };
     return getComfyUiStatus();
-  })().finally(() => {
-    if (state.status === "ready" || state.status === "error" || state.status === "stopped") startPromise = null;
-  });
+  })().finally(() => { startPromise = null; });
   return startPromise;
 }
-
 export function stopManagedComfyUi() {
   if (child && child.exitCode === null) {
     child.kill("SIGTERM");
-    state = { status: "stopped", url: baseUrl, managedByPicksy: false, message: "PICKSY stopped its managed ComfyUI process." };
+    state = { status: "stopped", url: settings().url, managedByPicksy: false, message: "PICKSY stopped its managed ComfyUI process." };
   }
 }
