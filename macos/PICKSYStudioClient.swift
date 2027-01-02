@@ -180,8 +180,10 @@ final class StudioController: ObservableObject {
         "$NPM_BIN" install --no-audit --no-fund || exit 1
         echo '[4/7] 빌드 검사'
         "$NPM_BIN" run build || exit 1
-        echo '[5/7] 서버 실행'
+        echo '[5/7] 업데이트된 PICKSY 실행 클라이언트 설치 및 재실행'
         mkdir -p logs
+        /bin/bash macos/install-client.sh >> logs/client-installer.log 2>&1 || { tail -n 60 logs/client-installer.log; exit 1; }
+        echo '[6/7] PICKSY 서버 실행'
         (nohup "$NPM_BIN" run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
         echo 'PICKSY 서버 준비 확인 중…'
         READY=0
@@ -194,11 +196,9 @@ final class StudioController: ObservableObject {
           tail -n 60 logs/client-server.log
           exit 1
         fi
-        echo '[6/7] 새 PICKSY Studio 실행'
+        echo '[7/7] 새 PICKSY Studio 웹 화면 열기'
         open http://127.0.0.1:5173
         lsof -iTCP:5173 -sTCP:LISTEN
-        echo '[7/7] 업데이트된 PICKSY 실행 클라이언트 설치 및 재실행'
-        (nohup /bin/bash macos/install-client.sh >> logs/client-installer.log 2>&1 < /dev/null &)
         """
         runCommand("업데이트 및 서버 실행", command: command)
     }
