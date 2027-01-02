@@ -62,7 +62,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       throw new Error("Exactly two valid Veo clip IDs are required.");
     }
     const { access } = await import("node:fs/promises");
-    const clips = ids.map(id => join(process.cwd(), ".picksy-media", id + ".mp4"));
+    const clips = ids.map(id => join(process.cwd(), ".picksy-media", "veo", id + ".mp4"));
     for (const clip of clips) {
       try { await access(clip); }
       catch { throw new Error("A generated Veo clip is missing from local media storage. Generate both clips again."); }
@@ -83,7 +83,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-pix_fmt", "yuv420p",
         "-movflags", "+faststart", output
       ]);
-      return await readFile(output);
+      const rendered = await readFile(output);\n      // Veo source clips are temporary: remove them only after the final MP4 is safely rendered.\n      await Promise.all(clips.map(clip => rm(clip, { force: true })));\n      return rendered;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Unknown Veo render error.";
       if (message.includes("ENOENT")) throw new Error("FFmpeg is not installed. Install it with: brew install ffmpeg");
