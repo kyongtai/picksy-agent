@@ -107,6 +107,12 @@ export async function generateContentPlan(raw: unknown, apiKey: string, onProgre
     return { status: 400, body: { error: "Complete all five product verification checks before generating content." } };
   }
 
+  const variation = text((raw as { variation?: unknown }).variation, 1).toUpperCase();
+  const variationDirection = variation === "B"
+    ? "VARIATION B — DEMONSTRATION-LED: Open on a concrete, recognizable moment of friction. Make the solution practical and easy to picture. Structure: problem moment → why it happens → what a useful solution must do → verified matching product feature → CTA."
+    : variation === "C"
+      ? "VARIATION C — DECISION-LED: Frame the problem as a buying decision: what viewers often overlook in basic options, what criterion matters, and how the verified product detail addresses it. Do not mention prices or savings unless supplied."
+      : "VARIATION A — RELATABLE-PAIN-LED: Lead with an empathetic everyday frustration viewers immediately recognize. Show the annoyance briefly, then make the relief and practical solution the payoff.";
   const system = `You are PICKSY's YouTube Shorts creative strategist for US everyday products.
 Return ONLY one valid JSON object with exactly these keys: title, hook, script, scenes.
 scenes must be an array of exactly 5 objects, each with exactly: time, visual, narration, onScreen.
@@ -170,7 +176,7 @@ CRITICAL FACT AND COMPARISON RULES:
               temperature: 0.2,
               max_tokens: 2200,
               messages: [
-                { role: "system", content: system },
+                { role: "system", content: system + "\n\n" + variationDirection },
                 { role: "user", content: JSON.stringify(user) }
               ]
             }),
@@ -256,16 +262,22 @@ CRITICAL FACT AND COMPARISON RULES:
       }
 
       onProgress?.("기획 생성 완료", "영어 대본과 5개 장면 스토리보드가 준비됐습니다.");
-      return { status: 200, body: { plan, model: actualModel } };
+      return { status: 200, body: { plan, model: actualModel, variation: variation || "A" } };
   }
 
   onProgress?.("안전 기본안 구성", "AI 모델 응답을 받지 못해 제품 주장을 만들어내지 않는 기본안을 구성합니다.");
   // Last-resort deterministic plan: keep production unblocked without inventing product claims.
   const category = product.category || "everyday product";
   const productName = product.name;
+  const fallbackTitle = variation === "B" ? "See the practical fix" : variation === "C" ? "Choose by the feature that matters" : "A better answer to an everyday frustration";
+  const fallbackHook = variation === "B"
+    ? `What if this everyday ${category} frustration had a simple fix?`
+    : variation === "C"
+      ? `Before choosing a ${category}, check what actually solves the problem.`
+      : `Still dealing with the usual frustrations of ${category}?`;
   const fallbackPlan: GeneratedPlan = {
-    title: `${productName} | A smarter choice for everyday use`,
-    hook: `Still dealing with the usual frustrations of ${category}?`,
+    title: `${productName} | ${fallbackTitle}`,
+    hook: fallbackHook,
     script: [
       `Still dealing with the usual frustrations of ${category}?`,
       "Some basic options can make everyday use more frustrating than it needs to be.",
