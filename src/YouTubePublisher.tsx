@@ -137,11 +137,6 @@ As an Amazon Associate, I earn from qualifying purchases.
   return <section className="planner-panel youtube-publish-panel">
     <div className="planner-panel-head"><div><span>04 · YOUTUBE PUBLISHING</span><h2>YouTube API upload</h2></div><Youtube size={19}/></div>
     <p className="render-note">완성된 MP4를 YouTube Data API로 직접 올립니다. 기본 공개 상태는 비공개이며, 공개 전 YouTube Studio에서 최종 확인하세요.</p>
-    <div className="scene-generation-done" role="status">
-      <b>{status.connected ? "연결됨 · " + (status.channelTitle || "YouTube channel") : status.configured ? "Google 계정 인증 필요" : "Google Cloud OAuth 설정 필요"}</b>
-      <p>{status.message}</p>
-      {status.channelId && <small>Channel ID: {status.channelId}</small>}
-    </div>
     {!status.configured && <div className="youtube-setup-fields">
       <p><b>최초 1회 설정</b> · Google Cloud Console에서 YouTube Data API v3를 활성화하고 OAuth 동의 화면을 설정한 뒤 OAuth Client ID를 만드세요. 앱 유형은 Web application입니다. 테스트 상태라면 본인 Google 계정을 Test users에 추가하세요. 승인된 리디렉션 URI는 아래 주소입니다.</p>
       <code>http://127.0.0.1:5173/api/youtube/oauth/callback</code>
