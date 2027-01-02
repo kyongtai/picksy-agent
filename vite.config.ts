@@ -47,7 +47,7 @@ export default defineConfig(({ mode }) => {
             let tooLarge = false;
             req.on("data", chunk => {
               body += chunk;
-              if (body.length > 4000 && !tooLarge) {
+              if (body.length > 16000 && !tooLarge) {
                 tooLarge = true; res.statusCode = 413;
                 res.end(JSON.stringify({ error: "Product discovery request is too large." }));
                 req.destroy();
@@ -57,7 +57,7 @@ export default defineConfig(({ mode }) => {
               if (tooLarge) return;
               try {
                 const payload = JSON.parse(body);
-                const result = await discoverProducts(payload.category, env.TAVILY_API_KEY || "", env.GOOGLE_SERVICE_ACCOUNT_JSON || "", env.GOOGLE_CLOUD_PROJECT || "");
+                const result = await discoverProducts(payload.category, env.TAVILY_API_KEY || "", env.GOOGLE_SERVICE_ACCOUNT_JSON || "", env.GOOGLE_CLOUD_PROJECT || "", payload.excludeAsins);
                 res.statusCode = 200;
                 res.end(JSON.stringify(result));
               } catch (error) {
