@@ -1,6 +1,13 @@
 import SwiftUI
 import AppKit
 
+struct ComfyUiClientStatus: Decodable {
+    let status: String
+    let url: String
+    let managedByPicksy: Bool
+    let message: String
+}
+
 @MainActor
 final class StudioController: ObservableObject {
     @Published var isRunning = false
@@ -15,7 +22,7 @@ final class StudioController: ObservableObject {
     init() {
         refreshStatus()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshStatus() }
+            Task { @MainActor in\n                self?.refreshStatus()\n                self?.refreshComfyStatus()\n            }
         }
     }
 
@@ -147,7 +154,7 @@ struct PICKSYStudioClientApp: App {
     var body: some Scene {
         WindowGroup {
             ClientView()
-                .frame(minWidth: 620, minHeight: 520)
+                .frame(minWidth: 620, minHeight: 610)
         }
         .windowResizability(.contentSize)
     }
