@@ -6,7 +6,7 @@ const storageDir = resolve(process.cwd(), ".picksy-media");
 const configPath = join(storageDir, "youtube-client.json");
 const tokenPath = join(storageDir, "youtube-oauth.json");
 const uploadLimit = 512 * 1024 * 1024;
-const scopes = ["https://www.googleapis.com/auth/youtube.upload"];
+const scopes = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
 type ClientConfig = { clientId: string; clientSecret: string };
 type OAuthToken = { access_token: string; refresh_token?: string; expires_at: number; token_type?: string; scope?: string };
 let pendingState: { value: string; redirectUri: string; createdAt: number } | null = null;
@@ -138,7 +138,9 @@ export async function uploadYoutubeVideo(input: { filePath: string; title: strin
       title: input.title.slice(0, 100),
       description: input.description.slice(0, 5000),
       tags: (input.tags || []).map(tag => tag.trim()).filter(Boolean).slice(0, 30),
-      categoryId: "26"
+      categoryId: "26",
+      defaultLanguage: "en",
+      defaultAudioLanguage: "en"
     },
     status: { privacyStatus: input.privacyStatus === "unlisted" ? "unlisted" : "private", selfDeclaredMadeForKids: false }
   };
