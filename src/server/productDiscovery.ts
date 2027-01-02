@@ -1,0 +1,51 @@
+import type { ProductCandidate, AIReview } from "../types";
+type SearchResult = { title?: string; url?: string; content?: string };
+const categories = ["Kitchen", "Cleaning", "Storage", "Bathroom", "Small Space", "Other"];
+const clean = (v: unknown, n = 500) => typeof v === "string" ? v.trim().slice(0, n) : "";
+const score = (v: unknown) => Math.max(1, Math.min(5, Math.round(Number(v) || 1)));
+function asinFrom(url: string) {
+  try { const u = new URL(url); if (!/(^|\\.)amazon\\.com$/i.test(u.hostname)) return ""; const m = u.pathname.match(/\\/(?:dp|gp\\/product|product)\\/([A-Z0-9]{10})(?:[/?]|$)/i); return m ? m[1].toUpperCase() : ""; } catch { return ""; }
+}
+async function search(key: string, query: string): Promise<SearchResult[]> {
+  const r = await fetch("https://api.tavily.com/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ api_key: key, query, search_depth: "advanced", max_results: 10 }), signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error("Tavily search failed (HTTP " + r.status + "). Check the API key and usage.");
+  const data = await r.json() as { results?: SearchResult[] }; return Array.isArray(data.results) ? data.results : [];
+}
+export async function discoverProducts(rawCategory: unknown, tavilyKey: string, openRouterKey: string) {
+  const category = categories.includes(String(rawCategory)) ? String(rawCategory) : "Kitchen";
+  if (!tavilyKey) throw new Error("TAVILY_API_KEY is missing. Add it to .env.local and restart PICKSY Studio.");
+  if (!openRouterKey) throw new Error("OPENROUTER_API_KEY is missing from the local environment.");
+  const qs = ["site:amazon.com/dp " + category + " useful products customer reviews", "Amazon " + category + " best selling products common complaints review", "best " + category + " products practical problems product reviews"];
+  const results = (await Promise.all(qs.map(q => search(tavilyKey, q)))).flat();
+  const found = new Map<string, { asin: string; url: string; title: string; evidence: string[] }>();
+  for (const r of results) {
+    const url = clean(r.url, 1000), asin = asinFrom(url); if (!asin) continue;
+    const entry = found.get(asin) || { asin, url: "https://www.amazon.com/dp/" + asin, title: clean(r.title, 180) || "Amazon product", evidence: [] };
+    const snippet = clean(r.content, 1000); if (snippet && !entry.evidence.includes(snippet)) entry.evidence.push(snippet); found.set(asin, entry);
+  }
+  const sourceProducts = [...found.values()].slice(0, 12);
+  if (!sourceProducts.length) throw new Error("No Amazon product page with a verifiable ASIN was found. Try another category.");
+  const system = 'You are a cautious US Amazon affiliate product researcher. Return ONLY JSON with a products array. Each product: asin, name, notes, scores (demand,visual,intent,trust,economics,differentiation,repeatability all 1-5), reviewSummary, checks (listingVerified,factsSourced,assetRightsVerified,safetyChecked,affiliateEligible each pass|warning|block), evidence array. Return up to 5 unique products only using supplied ASINs. Never invent product facts, sales, price, ratings, commission, stock, reviews or personal testing. If evidence is thin use warning and low scores. Asset rights and affiliate eligibility must be warning unless explicitly proven. Safety must be warning unless authoritative evidence proves otherwise.';
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + openRouterKey, "Content-Type": "application/json", "HTTP-Referer": "https://picksy-studio.vercel.app", "X-Title": "PICKSY Studio" }, body: JSON.stringify({ model: "google/gemma-4-26b-a4b-it:free", temperature: 0.15, max_tokens: 3500, messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify({ category, products: sourceProducts }) }] }), signal: AbortSignal.timeout(60000) });
+  const raw = await response.text(); if (!response.ok) throw new Error("OpenRouter analysis failed (HTTP " + response.status + "): " + raw.slice(0, 300));
+  const payload = JSON.parse(raw) as { choices?: Array<{ message?: { content?: unknown } }> }; const message = payload.choices?.[0]?.message?.content; const text = typeof message === "string" ? message : "";
+  const start = text.indexOf("{"), end = text.lastIndexOf("}"); if (start < 0 || end <= start) throw new Error("AI returned invalid product analysis.");
+  const parsed = JSON.parse(text.slice(start, end + 1)) as { products?: Array<Record<string, unknown>> };
+  const candidates: ProductCandidate[] = [];
+  for (const item of (parsed.products || []).slice(0, 5)) {
+    const asin = clean(item.asin, 10).toUpperCase(), source = sourceProducts.find(p => p.asin === asin); if (!source) continue;
+    const s = (item.scores || {}) as Record<string, unknown>, c = (item.checks || {}) as Record<string, unknown>;
+    const checks = {
+      listingVerified: c.listingVerified === "pass" ? "pass" as const : c.listingVerified === "block" ? "block" as const : "warning" as const,
+      factsSourced: c.factsSourced === "pass" ? "pass" as const : c.factsSourced === "block" ? "block" as const : "warning" as const,
+      assetRightsVerified: c.assetRightsVerified === "pass" ? "pass" as const : c.assetRightsVerified === "block" ? "block" as const : "warning" as const,
+      safetyChecked: c.safetyChecked === "pass" ? "pass" as const : c.safetyChecked === "block" ? "block" as const : "warning" as const,
+      affiliateEligible: c.affiliateEligible === "pass" ? "pass" as const : c.affiliateEligible === "block" ? "block" as const : "warning" as const
+    };
+    const status = Object.values(checks).includes("block") ? "blocked" : Object.values(checks).every(v => v === "pass") ? "passed" : "warning";
+    const aiReview: AIReview = { status, summary: clean(item.reviewSummary, 700) || "AI research completed; review unresolved checks.", checkedAt: new Date().toISOString(), checks, evidence: Array.isArray(item.evidence) ? item.evidence.map(x => clean(x, 300)).filter(Boolean).slice(0, 8) : [source.url] };
+    candidates.push({ id: crypto.randomUUID(), name: clean(item.name, 160) || source.title, asin, category, url: source.url, notes: clean(item.notes, 1500), scores: { demand: score(s.demand), visual: score(s.visual), intent: score(s.intent), trust: score(s.trust), economics: score(s.economics), differentiation: score(s.differentiation), repeatability: score(s.repeatability) }, verification: { listingVerified: checks.listingVerified === "pass", factsSourced: checks.factsSourced === "pass", assetRightsVerified: checks.assetRightsVerified === "pass", safetyChecked: checks.safetyChecked === "pass", affiliateEligible: checks.affiliateEligible === "pass" }, aiReview, status: "Candidate", createdAt: new Date().toISOString() });
+  }
+  if (!candidates.length) throw new Error("AI did not return candidates tied to verified Amazon ASIN results. Nothing was saved.");
+  return { category, candidates, searchedAt: new Date().toISOString(), sourceCount: sourceProducts.length };
+}
