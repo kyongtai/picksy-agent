@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, FileText, RotateCcw, Save, WandSparkles, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
 import type { ProductCandidate } from "./types";
 import YoutubePublisher from "./YouTubePublisher";
@@ -70,6 +70,7 @@ export default function ContentPlanner({ products }: Props) {
   });
   const [saved, setSaved] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const generationAbortRef = useRef<AbortController | null>(null);
   const [generationError, setGenerationError] = useState("");
   const [generationProgress, setGenerationProgress] = useState({ stage: "대기 중", detail: "", status: "idle" as string });
   const [generationElapsed, setGenerationElapsed] = useState(0);
@@ -308,6 +309,8 @@ export default function ContentPlanner({ products }: Props) {
     setGenerationError("");
     setGenerationProgress({ stage: "요청 준비", detail: "상품 정보와 검증 내용을 AI에 전달합니다.", status: "running" });
     setGenerationElapsed(0);
+    const controller = new AbortController();
+    generationAbortRef.current = controller;
     const requestId = crypto.randomUUID();
     const progressTimer = window.setInterval(async () => {
       try {
@@ -335,7 +338,8 @@ export default function ContentPlanner({ products }: Props) {
             requestId, variation,
             name: product.name, category: product.category, asin: product.asin, url: product.url,
             notes: product.notes, verification: product.verification
-          })
+          }),
+          signal: controller.signal
         });
         const responseText = await response.text();
         let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string; warning?: string };
@@ -381,10 +385,16 @@ export default function ContentPlanner({ products }: Props) {
       setGeneratedModel(models.join(" · "));
       setGenerationWarning(lastWarning);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "AI generation failed. Please try again.";
-      setGenerationError(message);
-      setGenerationProgress({ stage: "기획 생성 실패", detail: message, status: "error" });
+      if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+        setGenerationError("");
+        setGenerationProgress({ stage: "작업 중단됨", detail: "현재 베리에이션 생성을 중단했습니다. 이미 생성된 기획안은 보존됩니다.", status: "cancelled" });
+      } else {
+        const message = error instanceof Error ? error.message : "AI generation failed. Please try again.";
+        setGenerationError(message);
+        setGenerationProgress({ stage: "기획 생성 실패", detail: message, status: "error" });
+      }
     } finally {
+      generationAbortRef.current = null;
       window.clearInterval(progressTimer);
       window.clearInterval(elapsedTimer);
       setGenerating(false);
@@ -534,7 +544,9 @@ export default function ContentPlanner({ products }: Props) {
 
   return <div className="planner">
     <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Generate an English script and a scene-by-scene production brief.</p></div><div className="planner-actions">
-      <button className="primary" onClick={generate} disabled={generating || generatingWanVideos || generatingImages || rendering}><WandSparkles size={15}/>{generating ? "Generating 3 variations..." : "Generate 3 variations"}</button>
+      {generating
+        ? <button className="secondary danger" onClick={() => generationAbortRef.current?.abort()}>■ 작업 중단</button>
+        : <button className="primary" onClick={generate} disabled={generatingWanVideos || generatingImages || rendering}><WandSparkles size={15}/>Generate 3 variations</button>}
       <button className="secondary" onClick={reset} disabled={generating || generatingWanVideos || generatingImages || rendering}><RotateCcw size={15}/> Reset draft</button>
       <button className="secondary" onClick={save} disabled={generating || generatingWanVideos || generatingImages || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
       <button className="primary" onClick={renderVideo} disabled={!saved || generating || generatingWanVideos || generatingImages || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
