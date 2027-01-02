@@ -9,7 +9,7 @@ import { ensureComfyUiStarted, getComfyUiStatus, stopManagedComfyUi } from "./sr
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  for (const key of ["WAN_COMFYUI_URL", "WAN_COMFYUI_WORKFLOW", "WAN_PROMPT_NODE_ID", "WAN_PROMPT_INPUT", "WAN_SIZE_NODE_ID", "WAN_VIDEO_WIDTH_INPUT", "WAN_VIDEO_HEIGHT_INPUT", "WAN_VIDEO_LENGTH_INPUT"]) {
+  for (const key of ["WAN_COMFYUI_URL", "WAN_COMFYUI_WORKFLOW", "PICKSY_COMFYUI_DIR", "WAN_PROMPT_NODE_ID", "WAN_PROMPT_INPUT", "WAN_SIZE_NODE_ID", "WAN_VIDEO_WIDTH_INPUT", "WAN_VIDEO_HEIGHT_INPUT", "WAN_VIDEO_LENGTH_INPUT"]) {
     if (env[key]) process.env[key] = env[key];
   }
   return {
