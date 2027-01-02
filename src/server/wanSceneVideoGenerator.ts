@@ -102,13 +102,16 @@ export async function generateWanSceneVideo(raw: unknown) {
     const promptInput = process.env.WAN_PROMPT_INPUT || "text";
     const workflow = JSON.parse(await readFile(workflowPath, "utf8")) as Record<string, any>;
     const prompt = [
-      "Create one polished, photorealistic vertical 9:16 commercial lifestyle video for a product explainer.",
-      "Use the scene direction as the main visual story. Show natural, believable motion and a clear beginning-to-end action.",
-      "Do not show or imitate a specific branded product, logo, packaging, or trademark. Use generic category-level objects only.",
-      "Scene: " + visual,
-      narration ? "Narrative context: " + narration : "",
-      onScreen ? "Topic context (do not render text): " + onScreen : "",
-      "No text, captions, watermark, logos, collage, borders, or UI."
+      "Generate a coherent, photorealistic vertical 9:16 product-lifestyle commercial shot.",
+      "ACTION RULE: depict exactly ONE simple physical action in this shot. The action must be obvious, continuous, physically possible, and easy to understand at a glance. Do not combine separate actions or invent extra events.",
+      "SHOT DESIGN: establish one clear main subject and one clear focal point. Keep the subject fully visible and correctly proportioned. Use a medium or close-up composition appropriate to the described action.",
+      "MOTION: use restrained, smooth, realistic movement. Keep body anatomy, hands, fingers, object geometry, and contact between objects stable from frame to frame. No sudden camera moves, fast cuts, morphing, duplicated objects, floating objects, or impossible motion.",
+      "CAMERA: one continuous take, stable camera, gentle movement only when explicitly needed. Keep lighting, materials, scale, and scene layout consistent throughout the clip.",
+      "SCENE DIRECTION (follow literally; do not add unrelated objects or actions): " + visual,
+      narration ? "PRODUCT BENEFIT CONTEXT (visualize only what can be shown; do not invent claims): " + narration : "",
+      onScreen ? "TOPIC CONTEXT (do not render words or lettering): " + onScreen : "",
+      "Use an unbranded, generic category-level product only. Do not invent logos, labels, packaging text, or specific brand details.",
+      "Avoid: abstract imagery, surreal transformations, montage, split screen, scene changes, extra hands or fingers, deformed objects, unreadable text, subtitles, watermark, borders, and interface elements."
     ].filter(Boolean).join("\n");
     setNodeInput(workflow, promptNodeId, promptInput, prompt);
     const sizeNodeId = process.env.WAN_SIZE_NODE_ID?.trim() || "55";
