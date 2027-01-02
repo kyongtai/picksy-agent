@@ -108,7 +108,7 @@ async function generateClip(prompt: string, token: string, project: string, inde
 
 export async function generateVeoTestClips(raw: unknown) {
   const data = raw as { productName?: string; category?: string; scenes?: Array<{ visual?: string; narration?: string; onScreen?: string }> };
-  if (!Array.isArray(data?.scenes) || data.scenes.length !== 5) throw new Error("Save a complete five-scene storyboard before generating Veo clips.");
+  if (!data || !Array.isArray(data.scenes) || data.scenes.length !== 5) throw new Error("Save a complete five-scene storyboard before generating Veo clips.");
   const account = credentials();
   const project = process.env.GOOGLE_CLOUD_PROJECT || account.project_id;
   const mediaDir = resolve(process.cwd(), ".picksy-media", "veo");
