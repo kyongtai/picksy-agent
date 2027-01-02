@@ -141,16 +141,61 @@ async function analyzeWithAgentPlatform(
   throw new Error("Gemini returned malformed product-analysis JSON after one retry: " + lastParseError);
 }
 
+
+async function analyzeWithOpenRouter(
+  system: string,
+  input: unknown,
+  apiKey: string
+) {
+  if (!apiKey) throw new Error("OPENROUTER_API_KEY is missing; fallback analysis is unavailable.");
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + apiKey,
+      "Content-Type": "application/json",
+      "HTTP-Referer": "http://localhost:5173",
+      "X-Title": "PICKSY Studio"
+    },
+    body: JSON.stringify({
+      model: "google/gemma-4-26b-a4b-it:free",
+      messages: [
+        { role: "system", content: system + "\\nReturn one valid JSON object only." },
+        { role: "user", content: JSON.stringify(input) }
+      ],
+      temperature: 0,
+      max_tokens: 8192,
+      response_format: { type: "json_object" }
+    }),
+    signal: AbortSignal.timeout(90000)
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error("OpenRouter fallback failed (HTTP " + response.status + "): " + raw.slice(0, 700));
+  let payload: { choices?: Array<{ message?: { content?: string | Array<{ text?: string }> }; finish_reason?: string }> };
+  try { payload = JSON.parse(raw) as typeof payload; }
+  catch { throw new Error("OpenRouter returned an invalid response envelope."); }
+  const content = payload.choices?.[0]?.message?.content;
+  const output = (typeof content === "string" ? content : Array.isArray(content) ? content.map(part => part.text || "").join("") : "").trim();
+  const unfenced = output.replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "").trim();
+  const first = unfenced.indexOf("{");
+  const last = unfenced.lastIndexOf("}");
+  if (first < 0 || last <= first) throw new Error("OpenRouter fallback did not return a complete JSON object.");
+  let parsed: { products?: Array<Record<string, unknown>> };
+  try { parsed = JSON.parse(unfenced.slice(first, last + 1)) as typeof parsed; }
+  catch { throw new Error("OpenRouter fallback returned malformed product-analysis JSON."); }
+  if (!Array.isArray(parsed.products)) throw new Error("OpenRouter fallback JSON is missing the products array.");
+  return parsed;
+}
+
 export async function discoverProducts(
   rawCategory: unknown,
   tavilyKey: string,
   googleCredentialsJson: string,
   googleProject: string,
-  rawExcludeAsins: unknown = []
+  rawExcludeAsins: unknown = [],
+  openRouterKey = ""
 ) {
   const category = categories.includes(String(rawCategory)) ? String(rawCategory) : "Kitchen";
   if (!tavilyKey) throw new Error("TAVILY_API_KEY is missing. Add it to .env.local and restart PICKSY Studio.");
-  if (!googleCredentialsJson) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is missing from the local environment.");
 
   const excludeAsins = new Set(
     (Array.isArray(rawExcludeAsins) ? rawExcludeAsins : [])
@@ -203,12 +248,29 @@ export async function discoverProducts(
   }
 
   const system = 'You are a cautious US Amazon affiliate product researcher. Return ONLY JSON with a products array. Each product: asin, name, notes, scores (demand,visual,intent,trust,economics,differentiation,repeatability all 1-5), reviewSummary, checks (listingVerified,factsSourced,assetRightsVerified,safetyChecked,affiliateEligible each pass|warning|block), evidence array. Return up to 5 unique products, only using supplied ASINs. Never invent product facts, sales, price, ratings, commission, stock, reviews or personal testing. If evidence is thin use warning and low scores. Asset rights and affiliate eligibility must be warning unless explicitly proven. Safety must be warning unless authoritative evidence proves otherwise.';
-  const parsed = await analyzeWithAgentPlatform(
-    system,
-    { category, products: sourceProducts },
-    googleCredentialsJson,
-    googleProject
-  );
+  let parsed: { products?: Array<Record<string, unknown>> };
+  let analysisProvider = "Google Agent Platform";
+  let analysisModel = "gemini-3.8-flash";
+  try {
+    if (!googleCredentialsJson) throw new Error("Google service-account credentials are not configured.");
+    parsed = await analyzeWithAgentPlatform(
+      system,
+      { category, products: sourceProducts },
+      googleCredentialsJson,
+      googleProject
+    );
+  } catch (googleError) {
+    const reason = googleError instanceof Error ? googleError.message : "Unknown Google analysis error.";
+    console.warn("[PICKSY][Discovery] Agent Platform unavailable; switching to OpenRouter:", reason);
+    try {
+      parsed = await analyzeWithOpenRouter(system, { category, products: sourceProducts }, openRouterKey);
+      analysisProvider = "OpenRouter fallback";
+      analysisModel = "google/gemma-4-26b-a4b-it:free";
+    } catch (fallbackError) {
+      const fallbackReason = fallbackError instanceof Error ? fallbackError.message : "Unknown fallback error.";
+      throw new Error("Google analysis failed (" + reason.slice(0, 250) + "). OpenRouter fallback also failed (" + fallbackReason.slice(0, 350) + ").");
+    }
+  }
 
   const candidates: ProductCandidate[] = [];
   for (const item of (parsed.products || []).slice(0, 5)) {
@@ -268,7 +330,7 @@ export async function discoverProducts(
     sourceCount: sourceProducts.length,
     excludedExistingCount: excludeAsins.size,
     searchRounds,
-    analysisProvider: "Google Agent Platform",
-    analysisModel: "gemini-3.8-flash"
+    analysisProvider,
+    analysisModel
   };
 }
