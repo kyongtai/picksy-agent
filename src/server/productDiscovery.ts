@@ -1,76 +1,180 @@
+import { createSign } from "node:crypto";
 import type { ProductCandidate, AIReview } from "../types";
+
 type SearchResult = { title?: string; url?: string; content?: string };
+type ServiceAccount = { project_id?: string; client_email?: string; private_key?: string; token_uri?: string };
 const categories = ["Kitchen", "Cleaning", "Storage", "Bathroom", "Small Space", "Other"];
 const clean = (v: unknown, n = 500) => typeof v === "string" ? v.trim().slice(0, n) : "";
 const score = (v: unknown) => Math.max(1, Math.min(5, Math.round(Number(v) || 1)));
+
 function asinFrom(url: string) {
-  try { const u = new URL(url); if (!/(^|\.)amazon\.com$/i.test(u.hostname)) return ""; const m = u.pathname.match(/\/(?:dp|gp\/product|product)\/([A-Z0-9]{10})(?:[/?]|$)/i); return m ? m[1].toUpperCase() : ""; } catch { return ""; }
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)amazon\.com$/i.test(u.hostname)) return "";
+    const m = u.pathname.match(/\/(?:dp|gp\/product|product)\/([A-Z0-9]{10})(?:[/?]|$)/i);
+    return m ? m[1].toUpperCase() : "";
+  } catch { return ""; }
 }
+
 async function search(key: string, query: string): Promise<SearchResult[]> {
-  const r = await fetch("https://api.tavily.com/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ api_key: key, query, search_depth: "advanced", max_results: 10 }), signal: AbortSignal.timeout(30000) });
+  const r = await fetch("https://api.tavily.com/search", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ api_key: key, query, search_depth: "advanced", max_results: 10 }),
+    signal: AbortSignal.timeout(30000)
+  });
   if (!r.ok) throw new Error("Tavily search failed (HTTP " + r.status + "). Check the API key and usage.");
-  const data = await r.json() as { results?: SearchResult[] }; return Array.isArray(data.results) ? data.results : [];
+  const data = await r.json() as { results?: SearchResult[] };
+  return Array.isArray(data.results) ? data.results : [];
 }
-export async function discoverProducts(rawCategory: unknown, tavilyKey: string, openRouterKey: string) {
+
+function base64url(value: string | Buffer) {
+  return Buffer.from(value).toString("base64url");
+}
+
+async function googleAccessToken(rawCredentials: string) {
+  let account: ServiceAccount;
+  try { account = JSON.parse(rawCredentials) as ServiceAccount; }
+  catch { throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON must contain valid service-account JSON."); }
+  if (!account.project_id || !account.client_email || !account.private_key) {
+    throw new Error("Google service-account JSON is missing project_id, client_email, or private_key.");
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = base64url(JSON.stringify({
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/cloud-platform",
+    aud: account.token_uri || "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600
+  }));
+  const unsigned = header + "." + claim;
+  const signer = createSign("RSA-SHA256");
+  signer.update(unsigned);
+  const assertion = unsigned + "." + signer.sign(account.private_key, "base64url");
+  const response = await fetch(account.token_uri || "https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion
+    }),
+    signal: AbortSignal.timeout(20000)
+  });
+  const data = await response.json() as { access_token?: string; error_description?: string };
+  if (!response.ok || !data.access_token) {
+    throw new Error("Google OAuth token request failed (HTTP " + response.status + "): " + (data.error_description || "No access token returned."));
+  }
+  return { token: data.access_token, project: account.project_id };
+}
+
+async function analyzeWithAgentPlatform(
+  system: string,
+  input: unknown,
+  credentialsJson: string,
+  configuredProject: string
+) {
+  if (!credentialsJson) {
+    throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is missing. PICKSY needs its existing Google Cloud service-account credentials for Agent Platform.");
+  }
+  const auth = await googleAccessToken(credentialsJson);
+  const project = configuredProject || auth.project;
+  const location = "global";
+  const model = "gemini-3.8-flash";
+  const endpoint = "https://aiplatform.googleapis.com/v1/projects/" +
+    encodeURIComponent(project) + "/locations/" + location +
+    "/publishers/google/models/" + model + ":generateContent";
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + auth.token,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+      generationConfig: {
+        temperature: 0.15,
+        maxOutputTokens: 3500,
+        responseMimeType: "application/json"
+      }
+    }),
+    signal: AbortSignal.timeout(90000)
+  });
+  const raw = await response.text();
+  if (!response.ok) {
+    throw new Error("Google Agent Platform Gemini request failed (HTTP " + response.status + "): " + raw.slice(0, 900));
+  }
+  let payload: {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>;
+    promptFeedback?: { blockReason?: string };
+  };
+  try { payload = JSON.parse(raw) as typeof payload; }
+  catch { throw new Error("Google Agent Platform returned invalid JSON."); }
+  const output = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim() || "";
+  if (!output) {
+    throw new Error("Google Agent Platform returned no analysis text. " +
+      (payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason || "Empty model response."));
+  }
+  const first = output.indexOf("{");
+  const last = output.lastIndexOf("}");
+  if (first < 0 || last <= first) throw new Error("Gemini response did not contain a JSON product analysis.");
+  try {
+    return JSON.parse(output.slice(first, last + 1)) as { products?: Array<Record<string, unknown>> };
+  } catch {
+    throw new Error("Gemini returned malformed product-analysis JSON.");
+  }
+}
+
+export async function discoverProducts(
+  rawCategory: unknown,
+  tavilyKey: string,
+  googleCredentialsJson: string,
+  googleProject: string
+) {
   const category = categories.includes(String(rawCategory)) ? String(rawCategory) : "Kitchen";
   if (!tavilyKey) throw new Error("TAVILY_API_KEY is missing. Add it to .env.local and restart PICKSY Studio.");
-  if (!openRouterKey) throw new Error("OPENROUTER_API_KEY is missing from the local environment.");
-  const qs = ["site:amazon.com/dp " + category + " useful products customer reviews", "Amazon " + category + " best selling products common complaints review", "best " + category + " products practical problems product reviews"];
+  if (!googleCredentialsJson) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is missing from the local environment.");
+
+  const qs = [
+    "site:amazon.com/dp " + category + " useful products customer reviews",
+    "Amazon " + category + " best selling products common complaints review",
+    "best " + category + " products practical problems product reviews"
+  ];
   const results = (await Promise.all(qs.map(q => search(tavilyKey, q)))).flat();
   const found = new Map<string, { asin: string; url: string; title: string; evidence: string[] }>();
   for (const r of results) {
-    const url = clean(r.url, 1000), asin = asinFrom(url); if (!asin) continue;
-    const entry = found.get(asin) || { asin, url: "https://www.amazon.com/dp/" + asin, title: clean(r.title, 180) || "Amazon product", evidence: [] };
-    const snippet = clean(r.content, 1000); if (snippet && !entry.evidence.includes(snippet)) entry.evidence.push(snippet); found.set(asin, entry);
+    const url = clean(r.url, 1000);
+    const asin = asinFrom(url);
+    if (!asin) continue;
+    const entry = found.get(asin) || {
+      asin,
+      url: "https://www.amazon.com/dp/" + asin,
+      title: clean(r.title, 180) || "Amazon product",
+      evidence: []
+    };
+    const snippet = clean(r.content, 1000);
+    if (snippet && !entry.evidence.includes(snippet)) entry.evidence.push(snippet);
+    found.set(asin, entry);
   }
   const sourceProducts = [...found.values()].slice(0, 12);
   if (!sourceProducts.length) throw new Error("No Amazon product page with a verifiable ASIN was found. Try another category.");
+
   const system = 'You are a cautious US Amazon affiliate product researcher. Return ONLY JSON with a products array. Each product: asin, name, notes, scores (demand,visual,intent,trust,economics,differentiation,repeatability all 1-5), reviewSummary, checks (listingVerified,factsSourced,assetRightsVerified,safetyChecked,affiliateEligible each pass|warning|block), evidence array. Return up to 5 unique products, only using supplied ASINs. Never invent product facts, sales, price, ratings, commission, stock, reviews or personal testing. If evidence is thin use warning and low scores. Asset rights and affiliate eligibility must be warning unless explicitly proven. Safety must be warning unless authoritative evidence proves otherwise.';
-  const models = [
-    "openai/gpt-oss-20b:free",
-    "google/gemma-4-31b-it:free",
-    "google/gemma-4-26b-a4b-it:free"
-  ];
-  const errors: string[] = [];
-  let parsed: { products?: Array<Record<string, unknown>> } | null = null;
-  for (const model of models) {
-    let response: Response;
-    try {
-      response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + openRouterKey, "Content-Type": "application/json", "HTTP-Referer": "https://picksy-studio.vercel.app", "X-Title": "PICKSY Studio" },
-        body: JSON.stringify({ model, temperature: 0.15, max_tokens: 3500, messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify({ category, products: sourceProducts }) }] }),
-        signal: AbortSignal.timeout(60000)
-      });
-    } catch (error) {
-      errors.push(model + ": " + (error instanceof Error ? error.message : "request failed"));
-      continue;
-    }
-    const raw = await response.text();
-    if (!response.ok) {
-      errors.push(model + ": HTTP " + response.status + " " + raw.slice(0, 180));
-      continue;
-    }
-    try {
-      const payload = JSON.parse(raw) as { choices?: Array<{ message?: { content?: unknown } }> };
-      const message = payload.choices?.[0]?.message?.content;
-      const output = typeof message === "string" ? message : "";
-      const first = output.indexOf("{"), last = output.lastIndexOf("}");
-      if (first < 0 || last <= first) throw new Error("invalid JSON output");
-      parsed = JSON.parse(output.slice(first, last + 1)) as { products?: Array<Record<string, unknown>> };
-      if (Array.isArray(parsed.products) && parsed.products.length) break;
-      parsed = null;
-      errors.push(model + ": returned no product candidates");
-    } catch (error) {
-      parsed = null;
-      errors.push(model + ": " + (error instanceof Error ? error.message : "invalid response"));
-    }
-  }
-  if (!parsed) throw new Error("All OpenRouter fallback models failed. " + errors.join(" | ").slice(0, 900));
+  const parsed = await analyzeWithAgentPlatform(
+    system,
+    { category, products: sourceProducts },
+    googleCredentialsJson,
+    googleProject
+  );
+
   const candidates: ProductCandidate[] = [];
   for (const item of (parsed.products || []).slice(0, 5)) {
-    const asin = clean(item.asin, 10).toUpperCase(), source = sourceProducts.find(p => p.asin === asin); if (!source) continue;
-    const s = (item.scores || {}) as Record<string, unknown>, c = (item.checks || {}) as Record<string, unknown>;
+    const asin = clean(item.asin, 10).toUpperCase();
+    const source = sourceProducts.find(p => p.asin === asin);
+    if (!source) continue;
+    const s = (item.scores || {}) as Record<string, unknown>;
+    const c = (item.checks || {}) as Record<string, unknown>;
     const checks = {
       listingVerified: c.listingVerified === "pass" ? "pass" as const : c.listingVerified === "block" ? "block" as const : "warning" as const,
       factsSourced: c.factsSourced === "pass" ? "pass" as const : c.factsSourced === "block" ? "block" as const : "warning" as const,
@@ -79,9 +183,48 @@ export async function discoverProducts(rawCategory: unknown, tavilyKey: string, 
       affiliateEligible: "warning" as const
     };
     const status = Object.values(checks).includes("block") ? "blocked" : Object.values(checks).every(v => v === "pass") ? "passed" : "warning";
-    const aiReview: AIReview = { status, summary: clean(item.reviewSummary, 700) || "AI research completed; review unresolved checks.", checkedAt: new Date().toISOString(), checks, evidence: [source.url, ...source.evidence].slice(0, 8) };
-    candidates.push({ id: crypto.randomUUID(), name: clean(item.name, 160) || source.title, asin, category, url: source.url, notes: clean(item.notes, 1500), scores: { demand: score(s.demand), visual: score(s.visual), intent: score(s.intent), trust: score(s.trust), economics: score(s.economics), differentiation: score(s.differentiation), repeatability: score(s.repeatability) }, verification: { listingVerified: checks.listingVerified === "pass", factsSourced: checks.factsSourced === "pass", assetRightsVerified: false, safetyChecked: false, affiliateEligible: false }, aiReview, status: "Candidate", createdAt: new Date().toISOString() });
+    const aiReview: AIReview = {
+      status,
+      summary: clean(item.reviewSummary, 700) || "AI research completed; review unresolved checks.",
+      checkedAt: new Date().toISOString(),
+      checks,
+      evidence: [source.url, ...source.evidence].slice(0, 8)
+    };
+    candidates.push({
+      id: crypto.randomUUID(),
+      name: clean(item.name, 160) || source.title,
+      asin,
+      category,
+      url: source.url,
+      notes: clean(item.notes, 1500),
+      scores: {
+        demand: score(s.demand),
+        visual: score(s.visual),
+        intent: score(s.intent),
+        trust: score(s.trust),
+        economics: score(s.economics),
+        differentiation: score(s.differentiation),
+        repeatability: score(s.repeatability)
+      },
+      verification: {
+        listingVerified: checks.listingVerified === "pass",
+        factsSourced: checks.factsSourced === "pass",
+        assetRightsVerified: false,
+        safetyChecked: false,
+        affiliateEligible: false
+      },
+      aiReview,
+      status: "Candidate",
+      createdAt: new Date().toISOString()
+    });
   }
   if (!candidates.length) throw new Error("AI did not return candidates tied to verified Amazon ASIN results. Nothing was saved.");
-  return { category, candidates, searchedAt: new Date().toISOString(), sourceCount: sourceProducts.length };
+  return {
+    category,
+    candidates,
+    searchedAt: new Date().toISOString(),
+    sourceCount: sourceProducts.length,
+    analysisProvider: "Google Agent Platform",
+    analysisModel: "gemini-3.8-flash"
+  };
 }
