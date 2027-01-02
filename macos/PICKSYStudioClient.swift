@@ -199,7 +199,7 @@ final class StudioController: ObservableObject {
         "$NPM_BIN" run build || exit 1
         echo '[6/7] PICKSY 서버 실행 및 준비 확인'
         mkdir -p logs
-        (nohup "$NPM_BIN" run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
+        (nohup "$NPM_BIN" run dev -- --host 0.0.0.0 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
         echo 'PICKSY 서버 준비 확인 중…'
         READY=0
         for i in {1..90}; do
