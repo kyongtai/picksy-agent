@@ -130,35 +130,62 @@ export async function discoverProducts(
   rawCategory: unknown,
   tavilyKey: string,
   googleCredentialsJson: string,
-  googleProject: string
+  googleProject: string,
+  rawExcludeAsins: unknown = []
 ) {
   const category = categories.includes(String(rawCategory)) ? String(rawCategory) : "Kitchen";
   if (!tavilyKey) throw new Error("TAVILY_API_KEY is missing. Add it to .env.local and restart PICKSY Studio.");
   if (!googleCredentialsJson) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON is missing from the local environment.");
 
-  const qs = [
-    "site:amazon.com/dp " + category + " useful products customer reviews",
-    "Amazon " + category + " best selling products common complaints review",
-    "best " + category + " products practical problems product reviews"
-  ];
-  const results = (await Promise.all(qs.map(q => search(tavilyKey, q)))).flat();
+  const excludeAsins = new Set(
+    (Array.isArray(rawExcludeAsins) ? rawExcludeAsins : [])
+      .map(value => clean(value, 10).toUpperCase())
+      .filter(value => /^[A-Z0-9]{10}$/.test(value))
+      .slice(0, 500)
+  );
   const found = new Map<string, { asin: string; url: string; title: string; evidence: string[] }>();
-  for (const r of results) {
-    const url = clean(r.url, 1000);
-    const asin = asinFrom(url);
-    if (!asin) continue;
-    const entry = found.get(asin) || {
-      asin,
-      url: "https://www.amazon.com/dp/" + asin,
-      title: clean(r.title, 180) || "Amazon product",
-      evidence: []
-    };
-    const snippet = clean(r.content, 1000);
-    if (snippet && !entry.evidence.includes(snippet)) entry.evidence.push(snippet);
-    found.set(asin, entry);
+  const queryRounds = [
+    [
+      "site:amazon.com/dp " + category + " useful products customer reviews",
+      "Amazon " + category + " best selling products common complaints review",
+      "best " + category + " products practical problems product reviews"
+    ],
+    [
+      "site:amazon.com " + category + " product organizer tool gadget buyer guide tested alternatives",
+      "Amazon " + category + " highly rated practical household products review comparison"
+    ],
+    [
+      "site:amazon.com/dp " + category + " innovative everyday problem solving products",
+      "Amazon " + category + " niche useful products customer feedback buying guide"
+    ]
+  ];
+  let searchRounds = 0;
+  for (const queries of queryRounds) {
+    searchRounds += 1;
+    const results = (await Promise.all(queries.map(q => search(tavilyKey, q)))).flat();
+    for (const r of results) {
+      const url = clean(r.url, 1000);
+      const asin = asinFrom(url);
+      if (!asin || excludeAsins.has(asin)) continue;
+      const entry = found.get(asin) || {
+        asin,
+        url: "https://www.amazon.com/dp/" + asin,
+        title: clean(r.title, 180) || "Amazon product",
+        evidence: []
+      };
+      const snippet = clean(r.content, 1000);
+      if (snippet && !entry.evidence.includes(snippet)) entry.evidence.push(snippet);
+      found.set(asin, entry);
+    }
+    // Gather a wider pool so the AI can return up to five genuinely new products.
+    if (found.size >= 10) break;
   }
-  const sourceProducts = [...found.values()].slice(0, 12);
-  if (!sourceProducts.length) throw new Error("No Amazon product page with a verifiable ASIN was found. Try another category.");
+  const sourceProducts = [...found.values()].slice(0, 15);
+  if (!sourceProducts.length) {
+    throw new Error(excludeAsins.size
+      ? "No new Amazon ASINs were found after three search rounds. Existing products were excluded; try another category later."
+      : "No Amazon product page with a verifiable ASIN was found. Try another category.");
+  }
 
   const system = 'You are a cautious US Amazon affiliate product researcher. Return ONLY JSON with a products array. Each product: asin, name, notes, scores (demand,visual,intent,trust,economics,differentiation,repeatability all 1-5), reviewSummary, checks (listingVerified,factsSourced,assetRightsVerified,safetyChecked,affiliateEligible each pass|warning|block), evidence array. Return up to 5 unique products, only using supplied ASINs. Never invent product facts, sales, price, ratings, commission, stock, reviews or personal testing. If evidence is thin use warning and low scores. Asset rights and affiliate eligibility must be warning unless explicitly proven. Safety must be warning unless authoritative evidence proves otherwise.';
   const parsed = await analyzeWithAgentPlatform(
@@ -224,6 +251,8 @@ export async function discoverProducts(
     candidates,
     searchedAt: new Date().toISOString(),
     sourceCount: sourceProducts.length,
+    excludedExistingCount: excludeAsins.size,
+    searchRounds,
     analysisProvider: "Google Agent Platform",
     analysisModel: "gemini-3.8-flash"
   };
