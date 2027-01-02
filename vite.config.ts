@@ -22,7 +22,7 @@ function setContentPlanProgress(id, stage, detail, status = "running") {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  for (const key of ["WAN_COMFYUI_URL", "WAN_COMFYUI_WORKFLOW", "PICKSY_COMFYUI_DIR", "WAN_PROMPT_NODE_ID", "WAN_PROMPT_INPUT", "WAN_SIZE_NODE_ID", "WAN_VIDEO_WIDTH_INPUT", "WAN_VIDEO_HEIGHT_INPUT", "WAN_VIDEO_LENGTH_INPUT", "GOOGLE_SERVICE_ACCOUNT_JSON", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_STORAGE_BUCKET"]) {
+  for (const key of ["WAN_COMFYUI_URL", "WAN_COMFYUI_WORKFLOW", "PICKSY_COMFYUI_DIR", "WAN_PROMPT_NODE_ID", "WAN_PROMPT_INPUT", "WAN_SIZE_NODE_ID", "WAN_VIDEO_WIDTH_INPUT", "WAN_VIDEO_HEIGHT_INPUT", "WAN_VIDEO_LENGTH_INPUT", "GOOGLE_SERVICE_ACCOUNT_JSON", "GOOGLE_CLOUD_PROJECT"]) {
     if (env[key]) process.env[key] = env[key];
   }
   return {
