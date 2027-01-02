@@ -59,6 +59,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
     throw new Error("A saved five-scene storyboard is required.");
   }
   const scenes = data.scenes.map(scene => ({
+    narration: safeText(scene?.narration, "", 500),
     onScreen: safeText(
       typeof scene?.onScreen === "string"
         ? scene.onScreen.replace(/[\r\n]+/g, " ").split(/\s+/).filter(Boolean).slice(0, 5).join(" ").slice(0, 38)
@@ -92,6 +93,8 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
   try {
     const inputs: string[] = [];
     const filters: string[] = [];
+    const audioFilters: string[] = [];
+    const audioLabels: string[] = [];
     const imagePaths: Array<string | null> = [];
     const videoPaths: Array<string | null> = [];
 
@@ -130,6 +133,15 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       const imageInputIndex = inputs.filter(value => value === "-i").length;
       if (!videoPath && imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
 
+      // Generate an English voiceover for this scene using macOS built-in speech synthesis.
+      const audioPath = join(work, "narration-" + i + ".aiff");
+      await run("say", ["-v", "Samantha", "-r", "175", "-o", audioPath, scenes[i].narration || " "]);
+      const audioInputIndex = inputs.filter(value => value === "-i").length;
+      inputs.push("-i", audioPath);
+      const audioLabel = "audio" + i;
+      audioLabels.push("[" + audioLabel + "]");
+      audioFilters.push("[" + audioInputIndex + ":a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=6,asetpts=PTS-STARTPTS[" + audioLabel + "]");
+
       const labelFile = join(work, `label-${i}.txt`);
       await writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8");
 
@@ -148,13 +160,16 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
     }
 
     filters.push(`[v0][v1][v2][v3][v4]concat=n=5:v=1:a=0,drawtext=fontfile=${fontPath}:text='PICKSY  •  DRAFT':fontcolor=white@0.55:fontsize=24:x=48:y=70,format=yuv420p[outv]`);
+    filters.push(...audioFilters);
+    filters.push(`${audioLabels.join("")}concat=n=5:v=0:a=1[outa]`);
     const graph = join(work, "filter.txt");
     const output = join(work, "short.mp4");
     await writeFile(graph, filters.join(";"), "utf8");
     await run("ffmpeg", [
       "-hide_banner", "-loglevel", "error", "-y", ...inputs,
-      "-filter_complex_script", graph, "-map", "[outv]", "-an", "-t", "30",
+      "-filter_complex_script", graph, "-map", "[outv]", "-map", "[outa]", "-t", "30",
       "-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+      "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
       "-pix_fmt", "yuv420p", "-movflags", "+faststart", output
     ]);
     return await readFile(output);
