@@ -144,7 +144,7 @@ export default function ContentPlanner({ products }: Props) {
           setWanVideoScene(0);
           return;
         }
-        if (progress.status === "error") {
+        if (progress.status === "error" || progress.status === "interrupted") {
           stopped = true;
           setWanVideoError(progress.error || "Wan 2.2 generation failed while the page was away.");
           setWanBatchStatus("중단 또는 실패 · " + (progress.error || "오류 원인 확인 필요"));
@@ -445,7 +445,7 @@ export default function ContentPlanner({ products }: Props) {
         {(generatingWanTest || generatingWanVideos) && <div className="scene-generation-status" role="status" aria-live="polite">
           <div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan sampling {wanStepProgress.step}/{wanStepProgress.max}</b><span>{wanStepProgress.percent}%</span></div>
           <div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanStepProgress.percent}%` }}/></div>
-          <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "생성된 영상 저장 중" : wanStepProgress.status === "saving" ? "영상 파일 구성 중" : "ComfyUI 작업 대기 중"}</p>
+          <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "ComfyUI 결과 영상 다운로드 중" : wanStepProgress.status === "saving" ? "PICKSY 영상 파일 저장 중" : wanStepProgress.status === "interrupted" ? "작업 중단 감지 · 남은 장면 이어서 생성 가능" : wanStepProgress.status === "error" ? "생성 실패" : wanStepProgress.status === "completed" ? "생성 및 파일 저장 완료" : "ComfyUI 작업 연결 또는 대기 중"}</p>
         </div>}
         {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
         {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 runs on local ComfyUI. You can leave this page; return to restore the active scene. If a batch is interrupted, generate again to continue missing scenes.</p></div>}
