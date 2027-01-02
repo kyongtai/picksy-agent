@@ -131,7 +131,7 @@ As an Amazon Associate, I earn from qualifying purchases.
       {status.channelId && <small>Channel ID: {status.channelId}</small>}
     </div>
     {!status.configured && <div className="youtube-setup-fields">
-      <p><b>최초 1회 설정</b> · Google Cloud Console에서 YouTube Data API v3를 활성화하고 OAuth Client ID를 만드세요. 앱 유형은 Web application, 승인된 리디렉션 URI는 아래 주소입니다.</p>
+      <p><b>최초 1회 설정</b> · Google Cloud Console에서 YouTube Data API v3를 활성화하고 OAuth 동의 화면을 설정한 뒤 OAuth Client ID를 만드세요. 앱 유형은 Web application입니다. 테스트 상태라면 본인 Google 계정을 Test users에 추가하세요. 승인된 리디렉션 URI는 아래 주소입니다.</p>
       <code>http://127.0.0.1:5173/api/youtube/oauth/callback</code>
       <label>OAuth Client ID<input value={clientId} onChange={event => setClientId(event.target.value)} placeholder="123456789-xxxxx.apps.googleusercontent.com" autoComplete="off"/></label>
       <label>OAuth Client Secret<input type="password" value={clientSecret} onChange={event => setClientSecret(event.target.value)} placeholder="Google Cloud에서 발급한 Client Secret" autoComplete="new-password"/></label>
