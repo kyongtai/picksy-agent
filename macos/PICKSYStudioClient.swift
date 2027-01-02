@@ -223,14 +223,27 @@ final class StudioController: ObservableObject {
         echo "Node: $NODE_BIN"
         echo "npm:  $NPM_BIN"
         echo '[1/7] 생성 작업 상태 확인'
-        QUEUE_JSON=$(curl -fsS --max-time 2 http://127.0.0.1:8188/queue 2>/dev/null || true)
-        if [ -n "$QUEUE_JSON" ]; then
-          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo 0)
+        # If ComfyUI is listening, its queue must be readable before proceeding.
+        COMFY_PID=$(lsof -tiTCP:8188 -sTCP:LISTEN | head -n 1 || true)
+        if [ -n "$COMFY_PID" ]; then
+          QUEUE_JSON=$(curl -fsS --max-time 5 http://127.0.0.1:8188/queue 2>/dev/null || true)
+          if [ -z "$QUEUE_JSON" ]; then
+            echo 'ComfyUI는 실행 중이지만 작업 상태를 확인할 수 없어 업데이트를 중단했습니다.'
+            echo 'ComfyUI 상태를 복구한 뒤 다시 시도하세요. 기존 서버는 종료하지 않았습니다.'
+            exit 2
+          fi
+          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo UNKNOWN)
+          if [ "$QUEUE_BUSY" = "UNKNOWN" ]; then
+            echo 'ComfyUI 작업 상태 응답을 해석할 수 없어 업데이트를 중단했습니다.'
+            exit 2
+          fi
           if [ "$QUEUE_BUSY" = "1" ]; then
             echo 'ComfyUI 생성 작업이 진행 중이어서 업데이트를 중단했습니다.'
             echo '영상 생성이 완전히 끝난 뒤 다시 업데이트해 주세요. 서버와 생성 작업은 유지됩니다.'
             exit 2
           fi
+        else
+          echo 'ComfyUI가 실행 중이 아니므로 진행 중인 생성 작업은 없습니다.'
         fi
         echo '[2/7] 기존 PICKSY 서버 종료'
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
@@ -266,11 +279,16 @@ final class StudioController: ObservableObject {
 
     func stopServer() {
         runCommand("서버 중지", command: """
-        QUEUE_JSON=$(curl -fsS --max-time 2 http://127.0.0.1:8188/queue 2>/dev/null || true)
-        if [ -n "$QUEUE_JSON" ]; then
-          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo 0)
-          if [ "$QUEUE_BUSY" = "1" ]; then
-            echo "ComfyUI 생성 작업 중에는 서버를 중지할 수 없습니다. 생성 완료 후 다시 시도하세요."
+        COMFY_PID=$(lsof -tiTCP:8188 -sTCP:LISTEN | head -n 1 || true)
+        if [ -n "$COMFY_PID" ]; then
+          QUEUE_JSON=$(curl -fsS --max-time 5 http://127.0.0.1:8188/queue 2>/dev/null || true)
+          if [ -z "$QUEUE_JSON" ]; then
+            echo "ComfyUI 작업 상태를 확인할 수 없어 서버 중지를 차단했습니다."
+            exit 2
+          fi
+          QUEUE_BUSY=$(printf '%s' "$QUEUE_JSON" | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); print(1 if d.get("queue_running") or d.get("queue_pending") else 0)' 2>/dev/null || echo UNKNOWN)
+          if [ "$QUEUE_BUSY" != "0" ]; then
+            echo "ComfyUI 생성 작업 중이거나 상태 확인에 실패해 서버 중지를 차단했습니다."
             exit 2
           fi
         fi
