@@ -88,7 +88,19 @@ final class StudioController: ObservableObject {
         echo '[5/5] 서버 실행'
         mkdir -p logs
         (nohup npm run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
-        sleep 2
+        echo 'PICKSY 서버 준비 확인 중…'
+        READY=0
+        for i in {1..90}; do
+          if curl -fsS http://127.0.0.1:5173/ >/dev/null 2>&1; then READY=1; break; fi
+          sleep 1
+        done
+        if [ "$READY" != "1" ]; then
+          echo 'PICKSY 서버가 90초 안에 준비되지 않았습니다. 최근 서버 로그:'
+          tail -n 60 logs/client-server.log
+          exit 1
+        fi
+        echo '[6/6] 새 PICKSY Studio 실행'
+        open http://127.0.0.1:5173
         lsof -iTCP:5173 -sTCP:LISTEN
         """
         runCommand("업데이트 및 서버 실행", command: command)
