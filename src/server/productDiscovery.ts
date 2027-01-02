@@ -302,7 +302,34 @@ export async function discoverProducts(
       analysisModel = String(parsed._analysisModel || "OpenRouter free-model fallback");
     } catch (fallbackError) {
       const fallbackReason = fallbackError instanceof Error ? fallbackError.message : "Unknown fallback error.";
-      throw new Error("Google analysis failed (" + reason.slice(0, 250) + "). OpenRouter fallback also failed (" + fallbackReason.slice(0, 350) + ").");
+      console.warn("[PICKSY][Discovery] Remote AI analysis unavailable; using evidence-only local fallback:", fallbackReason);
+      parsed = {
+        products: sourceProducts.slice(0, 5).map(source => ({
+          asin: source.asin,
+          name: source.title,
+          notes: source.evidence.slice(0, 3).join(" ").slice(0, 1200),
+          scores: {
+            demand: 1,
+            visual: 2,
+            intent: 2,
+            trust: 1,
+            economics: 1,
+            differentiation: 1,
+            repeatability: 1
+          },
+          reviewSummary: "원격 AI 분석이 실패하여 검색 결과의 제목과 근거만 보존했습니다. 상품성·가격·리뷰·안전성은 분석 또는 검증되지 않았습니다.",
+          checks: {
+            listingVerified: "warning",
+            factsSourced: "warning",
+            assetRightsVerified: "warning",
+            safetyChecked: "warning",
+            affiliateEligible: "warning"
+          }
+        })),
+        _analysisModel: "evidence-only-local-fallback"
+      };
+      analysisProvider = "Local evidence-only fallback";
+      analysisModel = "No AI model (Tavily evidence only)";
     }
   }
 
