@@ -58,12 +58,14 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
   if (!data || !Array.isArray(data.scenes) || data.scenes.length !== 5) {
     throw new Error("A saved five-scene storyboard is required.");
   }
-  const title = safeText(data.title, "PICKSY Short", 120);
-  const product = safeText(data.productName, "Product", 100);
   const scenes = data.scenes.map(scene => ({
-    visual: safeText(scene?.visual, "Product scene", 400),
-    narration: safeText(scene?.narration, "", 700),
-    onScreen: safeText(scene?.onScreen, product, 100)
+    onScreen: safeText(
+      typeof scene?.onScreen === "string"
+        ? scene.onScreen.replace(/[\\r\\n]+/g, " ").split(/\\s+/).filter(Boolean).slice(0, 5).join(" ").slice(0, 38)
+        : "",
+      " ",
+      40
+    )
   }));
   const fallbackImage = decodeProductImage(data.productImage);
   const sceneImages = Array.isArray(data.sceneImages)
@@ -129,15 +131,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       if (!videoPath && imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
 
       const labelFile = join(work, `label-${i}.txt`);
-      const titleFile = join(work, "title.txt");
-      const visualFile = join(work, `visual-${i}.txt`);
-      const narrationFile = join(work, `narration-${i}.txt`);
-      await Promise.all([
-        writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8"),
-        writeFile(titleFile, wrap(title, 30), "utf8"),
-        writeFile(visualFile, wrap(scenes[i].visual, 36), "utf8"),
-        writeFile(narrationFile, wrap(scenes[i].narration, 38), "utf8")
-      ]);
+      await writeFile(labelFile, wrap(scenes[i].onScreen, 24), "utf8");
 
       const zoom = i % 2 === 0
         ? "zoompan=z='min(zoom+0.00045,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=180:s=760x760:fps=30"
@@ -149,10 +143,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
           : `[${backgroundInputIndex}:v]`;
 
       filters.push(base +
-        `drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,` +
-        `drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=58:line_spacing=16:x=(w-text_w)/2:y=${videoPath || imagePath ? 1250 : 560}:box=1:boxcolor=0x101114@0.35:boxborderw=30,` +
-        `drawtext=fontfile=${fontPath}:textfile=${visualFile}:fontcolor=white:fontsize=32:line_spacing=14:x=(w-text_w)/2:y=${videoPath || imagePath ? 1450 : 850}:box=1:boxcolor=0x101114@0.5:boxborderw=26,` +
-        `drawtext=fontfile=${fontPath}:textfile=${narrationFile}:fontcolor=0xE3E5E8:fontsize=26:line_spacing=12:x=(w-text_w)/2:y=1660:box=1:boxcolor=0x101114@0.72:boxborderw=22,fade=t=in:st=0:d=0.3,fade=t=out:st=5.7:d=0.3[v${i}]`
+        `drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=58:line_spacing=16:x=(w-text_w)/2:y=${videoPath || imagePath ? 1250 : 850}:box=1:boxcolor=0x101114@0.35:boxborderw=30,fade=t=in:st=0:d=0.3,fade=t=out:st=5.7:d=0.3[v${i}]`
       );
     }
 
