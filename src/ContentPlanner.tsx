@@ -8,8 +8,12 @@ type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
 type WanProgressState = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
-async function requestWanSceneVideo(payload: Record<string, unknown>, onProgress: (progress: WanProgressState) => void) {
+const wanRecoveryKey = "picksy-wan-active-job";
+type WanRecovery = { jobId: string; mode: "batch" | "test"; productId: string; sceneNumber: number; startedAt: string };
+async function requestWanSceneVideo(payload: Record<string, unknown>, onProgress: (progress: WanProgressState) => void, recovery: Omit<WanRecovery, "jobId" | "startedAt">) {
   const jobId = crypto.randomUUID();
+  const savedJob: WanRecovery = { ...recovery, jobId, startedAt: new Date().toISOString() };
+  localStorage.setItem(wanRecoveryKey, JSON.stringify(savedJob));
   let requestDone = false;
   const request = fetch("/api/generate-scene-video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, jobId }) }).finally(() => { requestDone = true; });
   while (!requestDone) {
@@ -19,7 +23,9 @@ async function requestWanSceneVideo(payload: Record<string, unknown>, onProgress
     } catch { /* keep waiting */ }
     if (!requestDone) await new Promise(resolve => window.setTimeout(resolve, 1000));
   }
-  return request;
+  const response = await request;
+  if (response.ok) localStorage.removeItem(wanRecoveryKey);
+  return response;
 }
 function starterPlan(product: ProductCandidate): Plan {
   const name = product.name.trim() || "[Product name]";
@@ -92,6 +98,54 @@ export default function ContentPlanner({ products }: Props) {
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
     setWanTestVideoUrl("");
+  }, [product?.id]);
+
+  useEffect(() => {
+    let recovery: WanRecovery | null = null;
+    try { recovery = JSON.parse(localStorage.getItem(wanRecoveryKey) || "null") as WanRecovery | null; } catch { recovery = null; }
+    if (!recovery || recovery.productId !== product?.id || !/^[0-9a-f-]{36}$/i.test(recovery.jobId)) return;
+    let stopped = false;
+    setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
+    if (recovery.mode === "batch") {
+      setGeneratingWanVideos(true);
+      setWanVideoScene(recovery.sceneNumber);
+    } else setGeneratingWanTest(true);
+    const poll = async () => {
+      try {
+        const response = await fetch("/api/wan-progress/" + encodeURIComponent(recovery!.jobId), { cache: "no-store" });
+        if (!response.ok) return;
+        const progress = await response.json() as WanProgressState & { mediaId?: string; extension?: string; sceneNumber?: number };
+        if (stopped) return;
+        setWanStepProgress(progress);
+        if (progress.status === "completed" && progress.mediaId) {
+          if (recovery!.mode === "batch") {
+            setSceneVideoIds(current => {
+              const next = [...current];
+              next[(progress.sceneNumber || recovery!.sceneNumber) - 1] = progress.mediaId!;
+              return next;
+            });
+            setWanVideoProgress(current => Math.max(current, progress.sceneNumber || recovery!.sceneNumber));
+          } else {
+            setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(progress.mediaId));
+          }
+          localStorage.removeItem(wanRecoveryKey);
+          setGeneratingWanVideos(false);
+          setGeneratingWanTest(false);
+          setWanVideoScene(0);
+          return;
+        }
+        if (progress.status === "error") {
+          setWanVideoError(progress.error || "Wan 2.2 generation failed while the page was away.");
+          localStorage.removeItem(wanRecoveryKey);
+          setGeneratingWanVideos(false);
+          setGeneratingWanTest(false);
+          setWanVideoScene(0);
+        }
+      } catch { /* retry while the local ComfyUI job is running */ }
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 1500);
+    return () => { stopped = true; window.clearInterval(timer); };
   }, [product?.id]);
 
   useEffect(() => () => {
@@ -239,14 +293,14 @@ export default function ContentPlanner({ products }: Props) {
     setWanVideoError("");
     setWanVideoProgress(0);
     setWanVideoScene(1);
-    setSceneVideoIds([null, null, null, null, null]);
+    const generated: Array<string | null> = [...sceneVideoIds];
     setVideoUrl("");
     try {
-      const generated: Array<string | null> = [null, null, null, null, null];
       for (let i = 0; i < 5; i++) {
+        if (generated[i]) continue;
         setWanVideoScene(i + 1);
         setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
-        const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] }, setWanStepProgress);
+        const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] }, setWanStepProgress, { mode: "batch", productId: product.id, sceneNumber: i + 1 });
         const responseText = await response.text();
         let data: { mediaId?: string; error?: string; detail?: string };
         try { data = JSON.parse(responseText) as typeof data; }
@@ -270,7 +324,7 @@ export default function ContentPlanner({ products }: Props) {
     setWanTestVideoUrl("");
     try {
       setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
-      const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] }, setWanStepProgress);
+      const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] }, setWanStepProgress, { mode: "test", productId: product.id, sceneNumber: 1 });
       const responseText = await response.text();
       let data: { mediaId?: string; extension?: string; error?: string; detail?: string };
       try { data = JSON.parse(responseText) as typeof data; }
