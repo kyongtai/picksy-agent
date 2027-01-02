@@ -8,6 +8,9 @@ type Plan = { title: string; hook: string; script: string; scenes: Scene[]; upda
 type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
+const variationStorageKey = "picksy-content-variations";
+type VariationKey = "A" | "B" | "C";
+const variationLabels: Record<VariationKey, string> = { A: "Relatable", B: "Practical", C: "Buying angle" };
 type WanProgressState = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
 type ComfyUiStatus = { status: "checking" | "starting" | "ready" | "stopped" | "error"; url: string; managedByPicksy: boolean; message: string };
 const wanRecoveryKey = "picksy-wan-active-job";
@@ -61,6 +64,10 @@ export default function ContentPlanner({ products }: Props) {
     try { return JSON.parse(localStorage.getItem(storageKey) || "{}"); } catch { return {}; }
   });
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [activeVariation, setActiveVariation] = useState<VariationKey>("A");
+  const [variationPlans, setVariationPlans] = useState<Record<string, Plan>>(() => {
+    try { return JSON.parse(localStorage.getItem(variationStorageKey) || "{}"); } catch { return {}; }
+  });
   const [saved, setSaved] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
@@ -108,8 +115,10 @@ export default function ContentPlanner({ products }: Props) {
   useEffect(() => {
     if (!product) { setPlan(null); return; }
     setProductId(product.id);
-    setPlan(plans[product.id] ?? starterPlan(product));
-    setSaved(Boolean(plans[product.id]));
+    const variationKey = product.id + ":" + activeVariation;
+    const restoredPlan = variationPlans[variationKey] ?? (activeVariation === "A" ? plans[product.id] : undefined);
+    setPlan(restoredPlan ?? starterPlan(product));
+    setSaved(Boolean(restoredPlan));
     setGenerationError("");
     setGeneratedModel("");
     setGenerationWarning("");
@@ -117,22 +126,22 @@ export default function ContentPlanner({ products }: Props) {
     setVideoUrl("");
     setSceneImages([null, null, null, null, null]);
     try {
-      const restored = JSON.parse(localStorage.getItem(wanScenesKey(product.id)) || "null") as Array<string | null> | null;
+      const restored = JSON.parse(localStorage.getItem(wanScenesKey(product.id + ":" + activeVariation)) || "null") as Array<string | null> | null;
       const restoredIds = Array.isArray(restored) && restored.length === 5 ? restored : [null, null, null, null, null];
       setSceneVideoIds(restoredIds);
       const restoredCount = restoredIds.filter(Boolean).length;
       setWanBatchStatus(restoredCount === 5 ? "전체 5개 장면 생성 및 저장 완료" : restoredCount > 0 ? restoredCount + "/5개 장면 저장됨 · 남은 장면 이어서 생성 가능" : "대기 중");
-      setWanBatchId(localStorage.getItem(wanBatchKey(product.id)) || "");
+      setWanBatchId(localStorage.getItem(wanBatchKey(product.id + ":" + activeVariation)) || "");
     } catch { setSceneVideoIds([null, null, null, null, null]); setWanBatchId(""); }
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
     setWanTestVideoUrl("");
-  }, [product?.id]);
+  }, [product?.id, activeVariation]);
 
   useEffect(() => {
     let recovery: WanRecovery | null = null;
     try { recovery = JSON.parse(localStorage.getItem(wanRecoveryKey) || "null") as WanRecovery | null; } catch { recovery = null; }
-    if (!recovery || recovery.productId !== product?.id || !/^[0-9a-f-]{36}$/i.test(recovery.jobId)) return;
+    if (!recovery || recovery.productId !== (product ? product.id + ":" + activeVariation : "") || !/^[0-9a-f-]{36}$/i.test(recovery.jobId)) return;
     let stopped = false;
     let missingProgressCount = 0;
     setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
@@ -200,14 +209,14 @@ export default function ContentPlanner({ products }: Props) {
     void poll();
     const timer = window.setInterval(() => { void poll(); }, 1500);
     return () => { stopped = true; window.clearInterval(timer); };
-  }, [product?.id]);
+  }, [product?.id, activeVariation]);
 
   useEffect(() => () => {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
   }, [videoUrl]);
 
   useEffect(() => {
-    if (!wanBatchId || !product || localStorage.getItem(wanBatchKey(product.id)) !== wanBatchId) return;
+    if (!wanBatchId || !product || localStorage.getItem(wanBatchKey(product.id + ":" + activeVariation)) !== wanBatchId) return;
     let active = true;
     const pollBatch = async () => {
       try {
@@ -216,7 +225,7 @@ export default function ContentPlanner({ products }: Props) {
         const batch = await response.json() as { status: string; mediaIds?: Array<string | null>; currentScene?: number; currentProgress?: WanProgressState; error?: string };
         if (!active) return;
         const ids = Array.isArray(batch.mediaIds) && batch.mediaIds.length === 5 ? batch.mediaIds : [null, null, null, null, null];
-        localStorage.setItem(wanScenesKey(product.id), JSON.stringify(ids));
+        localStorage.setItem(wanScenesKey(product.id + ":" + activeVariation), JSON.stringify(ids));
         setSceneVideoIds(ids);
         setWanVideoProgress(ids.filter(Boolean).length);
         setWanVideoScene(batch.currentScene || ids.findIndex(id => !id) + 1 || 0);
@@ -240,7 +249,7 @@ export default function ContentPlanner({ products }: Props) {
     void pollBatch();
     const timer = window.setInterval(() => { void pollBatch(); }, 2000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [wanBatchId, product?.id]);
+  }, [wanBatchId, product?.id, activeVariation]);
 
   const update = (patch: Partial<Plan>) => {
     setPlan(current => current ? { ...current, ...patch } : current);
@@ -249,7 +258,7 @@ export default function ContentPlanner({ products }: Props) {
     setRenderError("");
     setSceneImages([null, null, null, null, null]);
     setSceneVideoIds([null, null, null, null, null]);
-    if (product) localStorage.removeItem(wanScenesKey(product.id));
+    if (product) localStorage.removeItem(wanScenesKey(product.id + ":" + activeVariation));
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
     setImageGenerationError("");
@@ -258,14 +267,20 @@ export default function ContentPlanner({ products }: Props) {
   };
   const save = () => {
     if (!product || !plan) return;
-    const next = { ...plans, [product.id]: { ...plan, updatedAt: new Date().toISOString() } };
-    setPlans(next);
-    localStorage.setItem(storageKey, JSON.stringify(next));
+    const next = { ...variationPlans, [product.id + ":" + activeVariation]: { ...plan, updatedAt: new Date().toISOString() } };
+    setVariationPlans(next);
+    localStorage.setItem(variationStorageKey, JSON.stringify(next));
     setSaved(true);
   };
   const reset = () => {
     if (product) {
       setPlan(starterPlan(product));
+      setVariationPlans(current => {
+        const next = { ...current };
+        delete next[product.id + ":" + activeVariation];
+        localStorage.setItem(variationStorageKey, JSON.stringify(next));
+        return next;
+      });
       setSaved(false);
       setGenerationError("");
       setGeneratedModel("");
@@ -274,7 +289,7 @@ export default function ContentPlanner({ products }: Props) {
       setVideoUrl("");
       setSceneImages([null, null, null, null, null]);
       setSceneVideoIds([null, null, null, null, null]);
-      localStorage.removeItem(wanScenesKey(product.id));
+      localStorage.removeItem(wanScenesKey(product.id + ":" + activeVariation));
       setImageGenerationProgress(0);
       setWanVideoProgress(0);
       setImageGenerationError("");
@@ -440,7 +455,7 @@ export default function ContentPlanner({ products }: Props) {
       });
       const data = await response.json() as { id?: string; error?: string };
       if (!response.ok || !data.id) throw new Error(data.error || "서버 작업 대기열 등록에 실패했습니다.");
-      localStorage.setItem(wanBatchKey(product.id), data.id);
+      localStorage.setItem(wanBatchKey(product.id + ":" + activeVariation), data.id);
       setWanBatchId(data.id);
       setWanBatchStatus("서버가 5개 장면을 순차 생성합니다. 사이트를 닫아도 작업은 계속됩니다.");
     } catch (error) {
@@ -509,7 +524,7 @@ export default function ContentPlanner({ products }: Props) {
 
   return <div className="planner">
     <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Generate an English script and a scene-by-scene production brief.</p></div><div className="planner-actions">
-      <button className="primary" onClick={generate} disabled={generating || generatingWanVideos || generatingImages || rendering}><WandSparkles size={15}/>{generating ? "Generating..." : "Generate with AI"}</button>
+      <button className="primary" onClick={generate} disabled={generating || generatingWanVideos || generatingImages || rendering}><WandSparkles size={15}/>{generating ? "Generating 3 variations..." : "Generate 3 variations"}</button>
       <button className="secondary" onClick={reset} disabled={generating || generatingWanVideos || generatingImages || rendering}><RotateCcw size={15}/> Reset draft</button>
       <button className="secondary" onClick={save} disabled={generating || generatingWanVideos || generatingImages || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
       <button className="primary" onClick={renderVideo} disabled={!saved || generating || generatingWanVideos || generatingImages || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
@@ -521,8 +536,31 @@ export default function ContentPlanner({ products }: Props) {
     {generating && <div className="planner-loading" role="status" aria-live="polite"><LoaderCircle size={16}/><div><strong>{generationProgress.stage}</strong><div>{generationProgress.detail || "AI 모델에 연결하고 응답을 기다리는 중입니다."}</div><small>경과 시간 {Math.floor(generationElapsed / 60)}분 {generationElapsed % 60}초 · 영상 생성과 별개인 콘텐츠 기획 작업</small></div></div>}
     {renderError && <div className="planner-error" role="alert"><b>MP4 rendering failed.</b> {renderError}</div>}
     {rendering && <div className="planner-loading"><LoaderCircle size={16}/> Rendering five scenes into a 1080 × 1920 MP4…</div>}
+    <div className="variation-strip" role="tablist" aria-label="Problem to Solution variations">
+      {(["A", "B", "C"] as VariationKey[]).map(variation => {
+        const ready = Boolean(variationPlans[product.id + ":" + variation] || (variation === "A" && plans[product.id]));
+        return <button key={variation} type="button" role="tab" aria-selected={activeVariation === variation}
+          className={`variation-tab ${activeVariation === variation ? "active" : ""}`}
+          onClick={() => {
+            const key = product.id + ":" + variation;
+            const nextPlan = variationPlans[key] ?? (variation === "A" ? plans[product.id] : undefined) ?? starterPlan(product);
+            setActiveVariation(variation);
+            setPlan(nextPlan);
+            setSaved(Boolean(variationPlans[key] || (variation === "A" && plans[product.id])));
+            setVideoUrl(""); setRenderError(""); setSceneImages([null, null, null, null, null]);
+            try {
+              const ids = JSON.parse(localStorage.getItem(wanScenesKey(key)) || "null") as Array<string | null> | null;
+              setSceneVideoIds(Array.isArray(ids) && ids.length === 5 ? ids : [null, null, null, null, null]);
+            } catch { setSceneVideoIds([null, null, null, null, null]); }
+            setWanBatchId(localStorage.getItem(wanBatchKey(key)) || "");
+            setWanVideoError(""); setWanVideoProgress(0);
+          }}>
+          <b>{variation}</b><span>{variationLabels[variation]}</span><small>{ready ? "Ready" : "Not generated"}</small>
+        </button>;
+      })}
+    </div>
     <div className="planner-grid">
-      <section className={`planner-panel planner-collapsible ${conceptOpen ? "is-open" : ""}`}><button className="planner-panel-head planner-panel-toggle" type="button" aria-expanded={conceptOpen} onClick={() => setConceptOpen(open => !open)}><div><span>01 · VIDEO CONCEPT</span><h2>Creative direction</h2></div><span className="planner-collapse-indicator">{conceptOpen ? "−" : "+"}</span></button>
+      <section className={`planner-panel planner-collapsible ${conceptOpen ? "is-open" : ""}`}><button className="planner-panel-head planner-panel-toggle" type="button" aria-expanded={conceptOpen} onClick={() => setConceptOpen(open => !open)}><div><span>PROBLEM → SOLUTION · VARIATION {activeVariation}</span><h2>{variationLabels[activeVariation]}</h2></div><span className="planner-collapse-indicator">{conceptOpen ? "−" : "+"}</span></button>
         {conceptOpen && <div className="planner-collapsible-content"><label>Working title<input value={plan.title} onChange={e => update({title:e.target.value})}/></label>
         <label>Opening hook<input value={plan.hook} onChange={e => update({hook:e.target.value})}/></label>
         <label>English voiceover script<textarea className="script-area" value={plan.script} onChange={e => update({script:e.target.value})}/></label>
