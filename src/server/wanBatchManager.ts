@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { generateWanSceneVideo, getWanProgress } from "./wanSceneVideoGenerator";
+import { generateWanSceneVideo } from "./wanSceneVideoGenerator";
 
 type Scene = { visual?: string; narration?: string; onScreen?: string };
 type BatchInput = { productId: string; productName: string; category: string; scenes: Scene[]; existingMediaIds?: Array<string | null> };
@@ -29,8 +29,7 @@ function persist() {
   writeFileSync(file, JSON.stringify([...batches.values()].slice(-20)), "utf8");
 }
 function snapshot(batch: Batch) {
-  const sceneProgress = batch.currentScene ? getWanProgress(batch.id + ":" + batch.currentScene) : null;
-  return { ...batch, sceneProgress };
+  return { ...batch };
 }
 export function getWanBatch(id: string) {
   const batch = batches.get(id);
