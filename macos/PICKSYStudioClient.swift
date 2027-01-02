@@ -158,7 +158,6 @@ final class StudioController: ObservableObject {
                 self?.refreshFileLogs()
                 self?.isBusy = false
                 self?.refreshStatus()
-                self?.refreshComfyStatus()
             }
         }
         do {
@@ -188,7 +187,7 @@ final class StudioController: ObservableObject {
         fi
         echo "Node: $NODE_BIN"
         echo "npm:  $NPM_BIN"
-        echo '[1/7] 생성 작업 상태 확인'
+        echo '[1/7] 업데이트 준비'
         echo '[2/7] 기존 PICKSY 서버 종료'
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
         if [ -n "$PIDS" ]; then kill $PIDS; sleep 2; fi
