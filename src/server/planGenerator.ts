@@ -22,8 +22,9 @@ const caption = (value: unknown) => text(value, 120).replace(/[\r\n]+/g, " ").sp
 // Use explicit text models only. The openrouter/free meta-router can spend
 // a long time selecting an unavailable provider, so it is intentionally excluded.
 const FREE_MODEL_FALLBACKS = [
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "openai/gpt-oss-20b:free",
   "google/gemma-4-26b-a4b-it:free",
-  "nvidia/nemotron-3-ultra:free",
   "google/gemma-4-31b-it:free"
 ] as const;
 
