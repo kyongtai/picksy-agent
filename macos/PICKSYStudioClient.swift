@@ -220,8 +220,24 @@ final class StudioController: ObservableObject {
     }
 }
 
+final class PICKSYApplicationDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        guard let url = URL(string: "http://127.0.0.1:5173/api/shutdown") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 2
+        let semaphore = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { _, _, _ in semaphore.signal() }.resume()
+        _ = semaphore.wait(timeout: .now() + 2.2)
+    }
+}
+
 @main
 struct PICKSYStudioClientApp: App {
+    @NSApplicationDelegateAdaptor(PICKSYApplicationDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             ClientView()
