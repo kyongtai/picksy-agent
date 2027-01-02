@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$HOME/picksy-agent"
 APP="$HOME/Applications/PICKSY Studio Client.app"
+TMP_BIN="$(mktemp -t picksy-client.XXXXXX)"
+trap 'rm -f "$TMP_BIN"' EXIT
 mkdir -p "$ROOT/macos" "$HOME/Applications"
 
 if ! command -v swiftc >/dev/null 2>&1; then
@@ -10,15 +12,21 @@ if ! command -v swiftc >/dev/null 2>&1; then
   exit 1
 fi
 
-# Quit an already-running client so the newly compiled binary is actually loaded.
-osascript -e 'tell application "PICKSY Studio Client" to quit' >/dev/null 2>&1 || true
-sleep 1
-
-mkdir -p "$APP/Contents/MacOS"
-
+# Compile first. A compile failure must never close or damage the installed Client.
+echo "Swift 코드 컴파일 중…"
 swiftc -parse-as-library -O -framework SwiftUI -framework AppKit \
   "$ROOT/macos/PICKSYStudioClient.swift" \
-  -o "$APP/Contents/MacOS/PICKSYStudioClient"
+  -o "$TMP_BIN"
+
+# Only replace the app after the new executable has compiled successfully.
+osascript -e 'tell application "PICKSY Studio Client" to quit' >/dev/null 2>&1 || true
+for i in {1..15}; do
+  if ! pgrep -x "PICKSYStudioClient" >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+
+mkdir -p "$APP/Contents/MacOS"
+install -m 755 "$TMP_BIN" "$APP/Contents/MacOS/PICKSYStudioClient"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
