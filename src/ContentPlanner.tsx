@@ -476,7 +476,12 @@ export default function ContentPlanner({ products }: Props) {
       </div>
       <div className="product-image-upload">
         <div><b>02 · Wan 2.2 local video generation</b><p>먼저 첫 번째 장면만 생성해 결과를 확인합니다. 테스트가 통과한 뒤 5개 장면 전체를 생성하세요.</p></div>
-        <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
+        <div className="scene-generation-done" role="status" aria-live="polite">
+          <b>ComfyUI 서버: {comfyUiStatus.status === "ready" ? "실행 중 · 연결됨" : comfyUiStatus.status === "starting" || comfyUiStatus.status === "checking" ? "시작 또는 연결 확인 중" : comfyUiStatus.status === "stopped" ? "중지됨" : "실행 오류"}</b>
+          <p>{comfyUiStatus.message} {comfyUiStatus.managedByPicksy ? "· PICKSY가 실행 관리 중" : ""}</p>
+          {comfyUiStatus.status !== "ready" && <button className="secondary" type="button" onClick={async () => { setComfyUiStatus(current => ({ ...current, status: "starting", message: "ComfyUI 시작 요청 중" })); try { const response = await fetch("/api/comfyui/status", { cache: "no-store" }); setComfyUiStatus(await response.json() as ComfyUiStatus); } catch { setComfyUiStatus(current => ({ ...current, status: "error", message: "ComfyUI 상태 확인 실패" })); } }}>ComfyUI 시작 / 재연결</button>}
+        </div>
+        <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || comfyUiStatus.status !== "ready" || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
         <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) ? `Continue remaining Wan scenes (${sceneVideoIds.filter(Boolean).length}/5)` : "Generate 5 Wan 2.2 videos"}</button>
         <div className="scene-generation-done" role="status">저장된 Wan 영상: {sceneVideoIds.filter(Boolean).length}/5 · {wanBatchStatus}</div>
         {sceneVideoIds.some(Boolean) && <div className="scene-image-grid">{sceneVideoIds.map((id, i) => <div className="scene-image-preview" key={i}><b>Wan Scene {i + 1}</b>{id ? <video className="render-video" src={"/api/wan-scene-video/" + encodeURIComponent(id)} controls playsInline/> : <span>저장되지 않음</span>}</div>)}</div>}
