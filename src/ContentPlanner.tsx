@@ -60,7 +60,7 @@ export default function ContentPlanner({ products }: Props) {
   const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted"), [products]);
   const [productId, setProductId] = useState(eligible[0]?.id ?? "");
   const product = eligible.find(p => p.id === productId) ?? eligible[0];
-  const [plans, setPlans] = useState<Record<string, Plan>>(() => {
+  const [plans] = useState<Record<string, Plan>>(() => {
     try { return JSON.parse(localStorage.getItem(storageKey) || "{}"); } catch { return {}; }
   });
   const [plan, setPlan] = useState<Plan | null>(null);
