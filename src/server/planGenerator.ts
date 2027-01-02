@@ -22,9 +22,10 @@ const caption = (value: unknown) => text(value, 120).replace(/[\r\n]+/g, " ").sp
 // Model IDs checked against OpenRouter's current public model catalog.
 // Keep only chat-completion text models with free access. The final router is free-only.
 const FREE_MODEL_FALLBACKS = [
+  // Gemma has previously returned valid PICKSY storyboards; try it first.
+  "google/gemma-4-26b-a4b-it:free",
   "nvidia/nemotron-3.5-super-vl:free",
   "nvidia/nemotron-3.5-lightning:free",
-  "google/gemma-4-26b-a4b-it:free",
   "openrouter/free"
 ] as const;
 
@@ -273,42 +274,15 @@ CRITICAL FACT AND COMPARISON RULES:
   }
 
   throwIfAborted();
-  onProgress?.("안전 기본안 구성", "AI 모델 응답을 받지 못해 제품 주장을 만들어내지 않는 기본안을 구성합니다.");
-  // Last-resort deterministic plan: keep production unblocked without inventing product claims.
-  const category = product.category || "everyday product";
-  const productName = product.name;
-  const fallbackTitle = variation === "B" ? "See the practical fix" : variation === "C" ? "Choose by the feature that matters" : "A better answer to an everyday frustration";
-  const fallbackHook = variation === "B"
-    ? `What if this everyday ${category} frustration had a simple fix?`
-    : variation === "C"
-      ? `Before choosing a ${category}, check what actually solves the problem.`
-      : `Still dealing with the usual frustrations of ${category}?`;
-  const fallbackPlan: GeneratedPlan = {
-    title: `${productName} | ${fallbackTitle}`,
-    hook: fallbackHook,
-    script: [
-      `Still dealing with the usual frustrations of ${category}?`,
-      "Some basic options can make everyday use more frustrating than it needs to be.",
-      "Look for a feature that directly solves the problem you care about.",
-      `[VERIFY PRODUCT DETAIL: add one sourced advantage of ${productName}.]`,
-      "Use this instead. Find the product link on our channel profile. Affiliate link; we may earn a commission."
-    ].join("\n\n"),
-    scenes: [
-      { time: "0–4s", visual: `Generic ${category} everyday frustration; no branded product shown.`, narration: `Still dealing with the usual frustrations of ${category}?`, onScreen: "A common frustration?" },
-      { time: "4–9s", visual: "Close-up of a generic conventional option causing a plausible inconvenience.", narration: "Some basic options can make everyday use more frustrating than it needs to be.", onScreen: "The usual trade-off" },
-      { time: "9–15s", visual: "Illustrate the buying criterion that would address the category problem.", narration: "Look for a feature that directly solves the problem you care about.", onScreen: "Look for the right feature" },
-      { time: "15–24s", visual: "Neutral lifestyle scene; leave room for a verified benefit caption.", narration: `[VERIFY PRODUCT DETAIL: add a sourced advantage of ${productName}.]`, onScreen: "[Verified advantage]" },
-      { time: "24–30s", visual: "Clean category-themed end card with no product or brand imitation.", narration: "Use this instead. Find the product link on our channel profile. Affiliate link; we may earn a commission.", onScreen: "Link in Profile · #ad" }
-    ]
-  };
+  const detail = attemptErrors.length
+    ? attemptErrors.join(" | ").slice(0, 1800)
+    : "No model returned a usable five-scene storyboard.";
+  onProgress?.("AI 기획 생성 실패", "사용 가능한 AI 모델 응답이 없어 결과를 저장하지 않았습니다.");
   return {
-    status: 200,
+    status: 503,
     body: {
-      plan: fallbackPlan,
-      model: "PICKSY safe fallback template (AI providers unavailable)",
-      warning: "AI providers were unavailable. This is a conservative draft; replace every [VERIFY PRODUCT DETAIL] placeholder with a sourced product fact before use.",
-      fallback: true,
-      detail: attemptErrors.join(" | ").slice(0, 1800),
+      error: "AI 기획 생성에 실패했습니다. 대체 템플릿은 생성하지 않았습니다. 잠시 후 다시 시도하세요.",
+      detail,
       triedModels: FREE_MODEL_FALLBACKS
     }
   };
