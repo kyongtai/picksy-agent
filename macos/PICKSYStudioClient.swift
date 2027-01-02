@@ -81,7 +81,8 @@ final class StudioController: ObservableObject {
             let fileSize = size.uint64Value
             var offset = oldOffset
             if !logFilesInitialized {
-                offset = fileSize > 16000 ? fileSize - 16000 : 0
+                // Ignore historical log output on Client launch; only show new entries.
+                offset = fileSize
             } else if fileSize < offset {
                 offset = 0
             }
@@ -274,8 +275,6 @@ final class StudioController: ObservableObject {
         # Vite is healthy so quitting the UI cannot interrupt server startup.
         (nohup /bin/bash macos/install-client.sh >> logs/client-installer.log 2>&1 < /dev/null &)
         echo 'Client 업데이트 작업을 별도로 시작했습니다.'
-        echo '[8/8] PICKSY Studio 웹 화면 열기'
-        open http://127.0.0.1:5173
         lsof -iTCP:5173 -sTCP:LISTEN
         """
         runCommand("업데이트 및 서버 실행", command: command)
