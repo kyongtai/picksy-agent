@@ -20,7 +20,7 @@ const wanJobsFile = resolve(process.cwd(), ".picksy-media", "wan-jobs.json");
 try {
   if (existsSync(wanJobsFile)) {
     const saved = JSON.parse(readFileSync(wanJobsFile, "utf8")) as Record<string, WanProgress>;
-    for (const [id, progress] of Object.entries(saved)) if (/^[0-9a-f-]{36}$/i.test(id)) wanProgress.set(id, progress);
+    for (const [id, progress] of Object.entries(saved)) if (/^[0-9a-f-]{36}(?::[1-5])?$/i.test(id)) wanProgress.set(id, progress);
   }
 } catch (error) { console.warn("[PICKSY] Could not restore Wan job history:", error); }
 function persistWanJobs() {
@@ -31,7 +31,7 @@ function persistWanJobs() {
   } catch (error) { console.warn("[PICKSY] Could not persist Wan job history:", error); }
 }
 export function getWanProgress(jobId: string): WanProgress | null {
-  if (!/^[0-9a-f-]{36}$/i.test(jobId)) return null;
+  if (!/^[0-9a-f-]{36}(?::[1-5])?$/i.test(jobId)) return null;
   const progress = wanProgress.get(jobId) || null;
   if (!progress) return null;
   const activeStatuses = ["connecting", "queued", "running", "sampling", "downloading", "saving"];
@@ -93,7 +93,7 @@ export async function generateWanSceneVideo(raw: unknown) {
     const onScreen = typeof data?.scene?.onScreen === "string" ? data.scene.onScreen.trim().slice(0, 120) : "";
     if (!visual) throw new Error("Scene visual direction is required.");
 
-    const jobId = typeof data.jobId === "string" && /^[0-9a-f-]{36}$/i.test(data.jobId) ? data.jobId : randomUUID();
+    const jobId = typeof data.jobId === "string" && /^[0-9a-f-]{36}(?::[1-5])?$/i.test(data.jobId) ? data.jobId : randomUUID();
     updateWanProgress(jobId, { status: "connecting" });
     const baseUrl = (process.env.WAN_COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/$/, "");
     const workflowSetting = process.env.WAN_COMFYUI_WORKFLOW?.trim() || "~/WanStudio/ComfyUI/wan22_api_workflow.json";
@@ -226,7 +226,7 @@ export async function generateWanSceneVideo(raw: unknown) {
 
 
 export async function readWanSceneVideo(mediaId: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new Error("Invalid Wan video ID.");
+  if (!/^[0-9a-f-]{36}(?::[1-5])?$/i.test(mediaId)) throw new Error("Invalid Wan video ID.");
   const mediaDir = resolve(process.cwd(), ".picksy-media");
   for (const extension of ["mp4", "webm"]) {
     try {
