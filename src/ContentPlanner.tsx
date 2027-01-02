@@ -290,6 +290,8 @@ export default function ContentPlanner({ products }: Props) {
       setSceneImages([null, null, null, null, null]);
       setSceneVideoIds([null, null, null, null, null]);
       localStorage.removeItem(wanScenesKey(product.id + ":" + activeVariation));
+      localStorage.removeItem(wanBatchKey(product.id + ":" + activeVariation));
+      setWanBatchId("");
       setImageGenerationProgress(0);
       setWanVideoProgress(0);
       setImageGenerationError("");
@@ -372,7 +374,8 @@ export default function ContentPlanner({ products }: Props) {
         setWanVideoError("");
       }
       setGeneratedModel(models.join(" · "));
-      setGenerationWarning(lastWarning);    } catch (error) {
+      setGenerationWarning(lastWarning);
+    } catch (error) {
       setGenerationError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
     } finally {
       window.clearInterval(progressTimer);
@@ -446,7 +449,7 @@ export default function ContentPlanner({ products }: Props) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          productId: product.id,
+          productId: product.id + ":" + activeVariation,
           productName: product.name,
           category: product.category,
           scenes: plan.scenes,
@@ -471,7 +474,7 @@ export default function ContentPlanner({ products }: Props) {
     setWanTestVideoUrl("");
     try {
       setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
-      const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] }, setWanStepProgress, { mode: "test", productId: product.id, sceneNumber: 1 });
+      const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] }, setWanStepProgress, { mode: "test", productId: product.id + ":" + activeVariation, sceneNumber: 1 });
       const responseText = await response.text();
       let data: { mediaId?: string; extension?: string; error?: string; detail?: string };
       try { data = JSON.parse(responseText) as typeof data; }
