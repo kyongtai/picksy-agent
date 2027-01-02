@@ -87,7 +87,7 @@ async function analyzeWithAgentPlatform(
   let lastParseError = "";
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const retryInstruction = attempt === 0 ? "" :
-      "\\n\\nIMPORTANT: Your previous response was not valid JSON. Return one complete, syntactically valid JSON object only. Do not use Markdown fences, comments, trailing commas, or explanatory text. Keep the response concise and include only the required product fields.";
+      "\n\nIMPORTANT: Your previous response was not valid JSON. Return one complete, syntactically valid JSON object only. Do not use Markdown fences, comments, trailing commas, or explanatory text. Keep the response concise and include only the required product fields.";
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
