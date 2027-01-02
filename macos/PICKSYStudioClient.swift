@@ -8,6 +8,14 @@ struct ComfyUiClientStatus: Decodable {
     let message: String
 }
 
+struct YouTubeClientStatus: Decodable {
+    let configured: Bool
+    let connected: Bool
+    let channelTitle: String
+    let channelId: String
+    let message: String
+}
+
 @MainActor
 final class StudioController: ObservableObject {
     @Published var isRunning = false
@@ -17,8 +25,13 @@ final class StudioController: ObservableObject {
     @Published var comfyUrl = "http://127.0.0.1:8188"
     @Published var comfyManagedByPicksy = false
     @Published var comfyMessage = "ComfyUI 상태를 확인하고 있습니다."
+    @Published var youtubeConnected = false
+    @Published var youtubeConfigured = false
+    @Published var youtubeChannel = ""
+    @Published var youtubeMessage = "YouTube 연결 상태를 확인하고 있습니다."
     @Published var logText = "PICKSY Studio Client\n"
     private var pollTimer: Timer?
+    private var youtubePollTimer: Timer?
 
     let projectPath = NSHomeDirectory() + "/picksy-agent"
     let port = "5173"
@@ -26,6 +39,10 @@ final class StudioController: ObservableObject {
     init() {
         refreshStatus()
         refreshComfyStatus()
+        refreshYouTubeStatus()
+        youtubePollTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshYouTubeStatus() }
+        }
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshStatus()
@@ -76,6 +93,29 @@ final class StudioController: ObservableObject {
                 self.comfyUrl = result.url
                 self.comfyManagedByPicksy = result.managedByPicksy
                 self.comfyMessage = result.message
+            }
+        }.resume()
+    }
+
+    func refreshYouTubeStatus() {
+        guard let url = URL(string: "http://127.0.0.1:5173/api/youtube/status") else { return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
+            Task { @MainActor in
+                guard let self else { return }
+                guard error == nil, let data,
+                      let response = response as? HTTPURLResponse,
+                      (200...299).contains(response.statusCode),
+                      let result = try? JSONDecoder().decode(YouTubeClientStatus.self, from: data) else {
+                    self.youtubeConnected = false
+                    self.youtubeConfigured = false
+                    self.youtubeChannel = ""
+                    self.youtubeMessage = "PICKSY 서버에서 YouTube 연결 상태를 확인할 수 없습니다."
+                    return
+                }
+                self.youtubeConnected = result.connected
+                self.youtubeConfigured = result.configured
+                self.youtubeChannel = result.channelTitle
+                self.youtubeMessage = result.message
             }
         }.resume()
     }
@@ -258,6 +298,27 @@ struct ClientView: View {
             }
             .font(.callout)
 
+            GroupBox("YouTube 연결") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(controller.youtubeConnected ? "연결됨" : controller.youtubeConfigured ? "Google 계정 인증 필요" : "OAuth 설정 필요",
+                              systemImage: controller.youtubeConnected ? "checkmark.circle.fill" : "play.rectangle")
+                            .foregroundStyle(controller.youtubeConnected ? .green : .secondary)
+                        Spacer()
+                        if !controller.youtubeChannel.isEmpty {
+                            Text(controller.youtubeChannel).font(.callout).foregroundStyle(.secondary)
+                        }
+                        Button("새로고침") { controller.refreshYouTubeStatus() }
+                            .buttonStyle(.bordered)
+                    }
+                    Text(controller.youtubeMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.callout)
+            }
+
             GroupBox("ComfyUI 서버") {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -319,6 +380,7 @@ struct ClientView: View {
                 Button("상태 새로고침") {
                     controller.refreshStatus()
                     controller.refreshComfyStatus()
+                    controller.refreshYouTubeStatus()
                 }.buttonStyle(.link)
             }
             .font(.caption)
