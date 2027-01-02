@@ -41,6 +41,10 @@ export default function App() {
   const [draft, setDraft] = useState({ name: "", asin: "", category: "Kitchen", url: "", notes: "" });
   const [scores, setScores] = useState({ ...emptyScores });
   const [selected, setSelected] = useState<string | null>(null);
+  const [discoveryCategory, setDiscoveryCategory] = useState("Kitchen");
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState("");
+  const [lastDiscovery, setLastDiscovery] = useState("");
 
   const persist = (next: ProductCandidate[]) => {
     setProducts(next);
@@ -52,6 +56,29 @@ export default function App() {
   const selectedProduct = products.find(p => p.id === selected);
   const shortlisted = products.filter(p => p.status === "Shortlisted").length;
   const avgScore = products.length ? Math.round(products.reduce((s, p) => s + totalScore(p.scores), 0) / products.length) : 0;
+
+  const runDiscovery = async () => {
+    setDiscovering(true);
+    setDiscoveryError("");
+    try {
+      const response = await fetch("/api/discover-products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: discoveryCategory })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Product search failed.");
+      const existing = new Set(products.map(p => p.asin));
+      const fresh = (data.candidates as ProductCandidate[]).filter(p => !existing.has(p.asin));
+      if (fresh.length) persist([...fresh, ...products]);
+      setLastDiscovery(new Date(data.searchedAt).toLocaleString() + " · " + fresh.length + " new products saved");
+      if (!fresh.length) setDiscoveryError("Search completed. All returned products are already in your list.");
+    } catch (error) {
+      setDiscoveryError(error instanceof Error ? error.message : "Product search failed.");
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   const addProduct = (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,6 +138,9 @@ export default function App() {
         {view === "Discover" && <>
           <div className="page-heading"><div><div className="eyebrow">PRODUCT INTELLIGENCE</div><h1>Discover products.</h1><p>Build an evidence-backed shortlist for your next Shorts.</p></div><button className="primary" onClick={() => setShowAdd(true)}><Plus size={16}/> Add product</button></div>
           <div className="toolbar"><div className="searchbox"><Search size={16}/><input placeholder="Search products, ASIN or category..." value={query} onChange={e => setQuery(e.target.value)}/></div><div className="filter-label"><Filter size={15}/> {filtered.length} products</div></div>
+          <div className="discovery-controls"><label>Search category<select value={discoveryCategory} onChange={e => setDiscoveryCategory(e.target.value)}>{["Kitchen","Cleaning","Storage","Bathroom","Small Space","Other"].map(x=><option key={x}>{x}</option>)}</select></label><button className="primary" onClick={runDiscovery} disabled={discovering}><Sparkles size={16}/>{discovering ? "Searching and analyzing..." : "AI discover products"}</button></div>
+          {discoveryError && <div className="notice"><CircleHelp size={17}/><span>{discoveryError}</span></div>}
+          {lastDiscovery && <div className="footnote">{lastDiscovery}</div>}
           <ProductTable products={filtered} onSelect={setSelected}/>
           <div className="footnote">Scores are decision support, not sales predictions. Verify listing facts, product assets and affiliate eligibility before production.</div>
         </>}
@@ -134,7 +164,7 @@ export default function App() {
       <div className="modal-foot"><span>Weighted score <b>{Math.round(totalScore(scores))}/100</b></span><button className="primary" type="submit"><Plus size={16}/> Save candidate</button></div>
     </form></div>}
 
-    {selectedProduct && <div className="drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><aside className="drawer"><div className="drawer-head"><div><div className="eyebrow">PRODUCT DETAIL</div><h2>{selectedProduct.name}</h2></div><button className="icon-button" onClick={()=>setSelected(null)}><X size={18}/></button></div><div className="score-card"><span>PRODUCT SCORE</span><strong>{Math.round(totalScore(selectedProduct.scores))}<small>/100</small></strong><em>{scoreLabel(totalScore(selectedProduct.scores))} candidate</em></div><div className="detail-list"><Detail label="ASIN" value={selectedProduct.asin || "Not provided"}/><Detail label="Category" value={selectedProduct.category}/><Detail label="Status" value={selectedProduct.status}/><Detail label="Listing" value={selectedProduct.url || "Not provided"}/></div><div className="detail-notes"><b>Verification checklist</b><div className="verification-list">{(Object.keys(verificationLabels) as (keyof Verification)[]).map(key=><label key={key}><input type="checkbox" checked={!!selectedProduct.verification?.[key]} onChange={e=>updateVerification(selectedProduct.id,key,e.target.checked)}/><span>{verificationLabels[key]}</span></label>)}</div><div className="filter-result">{hardFilterIssues(selectedProduct).length ? <><b>Blocked from shortlist</b><ul>{hardFilterIssues(selectedProduct).map(issue=><li key={issue}>{issue}</li>)}</ul></> : <b>All hard filters passed. Ready for human review.</b>}</div></div><div className="detail-notes"><b>Research notes</b><p>{selectedProduct.notes || "No research notes yet."}</p></div><div className="drawer-actions">{selectedProduct.url && <a className="secondary" href={selectedProduct.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/> Open listing</a>}{selectedProduct.status !== "Shortlisted" && <button className="primary" disabled={hardFilterIssues(selectedProduct).length > 0} title={hardFilterIssues(selectedProduct).length ? "Complete verification checklist first" : "Shortlist product"} onClick={()=>{updateStatus(selectedProduct.id,"Shortlisted");setSelected(null)}}><Check size={16}/> Shortlist</button>}<button className="danger" onClick={()=>{persist(products.filter(p=>p.id!==selectedProduct.id));setSelected(null)}}><Trash2 size={15}/> Delete</button></div></aside></div>}
+    {selectedProduct && <div className="drawer-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><aside className="drawer"><div className="drawer-head"><div><div className="eyebrow">PRODUCT DETAIL</div><h2>{selectedProduct.name}</h2></div><button className="icon-button" onClick={()=>setSelected(null)}><X size={18}/></button></div><div className="score-card"><span>PRODUCT SCORE</span><strong>{Math.round(totalScore(selectedProduct.scores))}<small>/100</small></strong><em>{scoreLabel(totalScore(selectedProduct.scores))} candidate</em></div><div className="detail-list"><Detail label="ASIN" value={selectedProduct.asin || "Not provided"}/><Detail label="Category" value={selectedProduct.category}/><Detail label="Status" value={selectedProduct.status}/><Detail label="Listing" value={selectedProduct.url || "Not provided"}/></div><div className="detail-notes"><b>Verification checklist</b><div className="verification-list">{(Object.keys(verificationLabels) as (keyof Verification)[]).map(key=><label key={key}><input type="checkbox" checked={!!selectedProduct.verification?.[key]} onChange={e=>updateVerification(selectedProduct.id,key,e.target.checked)}/><span>{verificationLabels[key]}</span></label>)}</div><div className="filter-result">{hardFilterIssues(selectedProduct).length ? <><b>Blocked from shortlist</b><ul>{hardFilterIssues(selectedProduct).map(issue=><li key={issue}>{issue}</li>)}</ul></> : <b>All hard filters passed. Ready for human review.</b>}</div></div><div className="detail-notes"><b>AI research review</b><p>{selectedProduct.aiReview?.summary || "No AI review yet. Run product discovery to generate evidence checks."}</p>{selectedProduct.aiReview?.evidence?.map((item, i) => <p key={i}>{item}</p>)}</div><div className="detail-notes"><b>Research notes</b><p>{selectedProduct.notes || "No research notes yet."}</p></div><div className="drawer-actions">{selectedProduct.url && <a className="secondary" href={selectedProduct.url} target="_blank" rel="noreferrer"><ExternalLink size={15}/> Open listing</a>}{selectedProduct.status !== "Shortlisted" && <button className="primary" disabled={hardFilterIssues(selectedProduct).length > 0} title={hardFilterIssues(selectedProduct).length ? "Complete verification checklist first" : "Shortlist product"} onClick={()=>{updateStatus(selectedProduct.id,"Shortlisted");setSelected(null)}}><Check size={16}/> Shortlist</button>}<button className="danger" onClick={()=>{persist(products.filter(p=>p.id!==selectedProduct.id));setSelected(null)}}><Trash2 size={15}/> Delete</button></div></aside></div>}
   </div>;
 }
 
