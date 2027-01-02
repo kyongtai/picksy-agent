@@ -69,9 +69,25 @@ export async function ensureComfyUiStarted(): Promise<ComfyStatus> {
   })().finally(() => { startPromise = null; });
   return startPromise;
 }
-export function stopManagedComfyUi() {
-  if (child && child.exitCode === null) {
-    child.kill("SIGTERM");
-    state = { status: "stopped", url: settings().url, managedByPicksy: false, message: "PICKSY stopped its managed ComfyUI process." };
+export async function stopManagedComfyUi(): Promise<boolean> {
+  if (!child || child.exitCode !== null) return true;
+  const config = settings();
+  try {
+    const response = await fetch(config.url + "/queue", { signal: AbortSignal.timeout(5000), cache: "no-store" });
+    if (!response.ok) {
+      console.warn("[PICKSY][Lifecycle] ComfyUI queue could not be checked; leaving ComfyUI running.");
+      return false;
+    }
+    const queue = await response.json() as { queue_running?: unknown[]; queue_pending?: unknown[] };
+    if ((queue.queue_running?.length || 0) > 0 || (queue.queue_pending?.length || 0) > 0) {
+      console.warn("[PICKSY][Lifecycle] ComfyUI has queued/running work; leaving ComfyUI running.");
+      return false;
+    }
+  } catch (error) {
+    console.warn("[PICKSY][Lifecycle] ComfyUI queue check failed; leaving ComfyUI running:", error);
+    return false;
   }
+  child.kill("SIGTERM");
+  state = { status: "stopped", url: config.url, managedByPicksy: false, message: "PICKSY stopped its idle managed ComfyUI process." };
+  return true;
 }
