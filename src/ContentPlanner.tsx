@@ -387,13 +387,20 @@ export default function ContentPlanner({ products }: Props) {
     setWanVideoScene(sceneVideoIds.findIndex(id => !id) + 1 || 1);
     setVideoUrl("");
     try {
-      const existingBatchId = localStorage.getItem(wanBatchKey(product.id));
+      // Always create a fresh batch record. Reuse partial scene files only when
+      // continuing an incomplete set; a completed 5/5 set must start from zero.
+      const hasCompleteSet = sceneVideoIds.length === 5 && sceneVideoIds.every(Boolean);
+      const existingMediaIds = hasCompleteSet ? [null, null, null, null, null] : sceneVideoIds;
       const response = await fetch("/api/wan-batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(existingBatchId
-          ? { action: "retry", id: existingBatchId }
-          : { productId: product.id, productName: product.name, category: product.category, scenes: plan.scenes, existingMediaIds: sceneVideoIds })
+        body: JSON.stringify({
+          productId: product.id,
+          productName: product.name,
+          category: product.category,
+          scenes: plan.scenes,
+          existingMediaIds
+        })
       });
       const data = await response.json() as { id?: string; error?: string };
       if (!response.ok || !data.id) throw new Error(data.error || "서버 작업 대기열 등록에 실패했습니다.");
