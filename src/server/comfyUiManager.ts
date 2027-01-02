@@ -77,24 +77,11 @@ export async function ensureComfyUiStarted(): Promise<ComfyStatus> {
   return startPromise;
 }
 export async function stopManagedComfyUi(): Promise<boolean> {
-  if (!child || child.exitCode !== null) return true;
-  const config = settings();
-  try {
-    const response = await fetch(config.url + "/queue", { signal: AbortSignal.timeout(5000), cache: "no-store" });
-    if (!response.ok) {
-      console.warn("[PICKSY][Lifecycle] ComfyUI queue could not be checked; leaving ComfyUI running.");
-      return false;
-    }
-    const queue = await response.json() as { queue_running?: unknown[]; queue_pending?: unknown[] };
-    if ((queue.queue_running?.length || 0) > 0 || (queue.queue_pending?.length || 0) > 0) {
-      console.warn("[PICKSY][Lifecycle] ComfyUI has queued/running work; leaving ComfyUI running.");
-      return false;
-    }
-  } catch (error) {
-    console.warn("[PICKSY][Lifecycle] ComfyUI queue check failed; leaving ComfyUI running:", error);
-    return false;
+  // ComfyUI is a long-running local worker, not a child service owned by Vite.
+  // Never send it SIGTERM from a Vite/Client shutdown path: Vite can restart
+  // while Wan work is running, and queue inspection is not a safe lifecycle
+  // boundary for terminating the worker.
+  if (child && child.exitCode === null) {
+    console.info("[PICKSY][Lifecycle] Leaving detached ComfyUI running; Vite shutdown does not own its lifecycle.");
   }
-  child.kill("SIGTERM");
-  state = { status: "stopped", url: config.url, managedByPicksy: false, message: "PICKSY stopped its idle managed ComfyUI process." };
   return true;
-}
