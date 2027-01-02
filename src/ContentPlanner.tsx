@@ -100,21 +100,6 @@ export default function ContentPlanner({ products }: Props) {
   const [imageGenerationScene, setImageGenerationScene] = useState(0);
   const [conceptOpen, setConceptOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
-  useEffect(() => {
-    let active = true;
-    const refreshComfyUi = async () => {
-      try {
-        const response = await fetch("/api/comfyui/status", { cache: "no-store" });
-        const status = await response.json() as ComfyUiStatus;
-        if (active) setComfyUiStatus(status);
-      } catch {
-        if (active) setComfyUiStatus(current => ({ ...current, status: "error", message: "PICKSY 서버에서 ComfyUI 상태를 확인할 수 없습니다." }));
-      }
-    };
-    void refreshComfyUi();
-    const timer = window.setInterval(refreshComfyUi, 5000);
-    return () => { active = false; window.clearInterval(timer); };
-  }, []);
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
@@ -636,35 +621,6 @@ export default function ContentPlanner({ products }: Props) {
         {generatingVeo && <div className="planner-loading" role="status"><LoaderCircle size={16}/> Veo 3.1 Fast is generating two 4-second clips with native audio. This may take several minutes.</div>}
         {veoError && <div className="planner-error" role="alert">{veoError}</div>}
         {veoVideoIds.length === 2 && <div className="scene-generation-done" role="status">2개 Veo 클립 서버 임시 저장 완료 · 총 8초 · 네이티브 오디오 포함 · MP4 합성 후 자동 삭제</div>}
-      </div>
-      <div className="product-image-upload">
-        <div><b>01 · Illustrative category scenes</b><p>No product reference image is needed. Scene images use generic category-level situations to explain the problem and the benefit; they will not show or imitate the shortlisted product.</p></div>
-      </div>
-      <div className="product-image-upload">
-        <div><b>01 · Generate five illustrative scene images (Draw Things)</b><p>Optional fallback: create generic category-level images locally. These images do not represent the exact shortlisted product.</p></div>
-        <button className="secondary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || generatingWanVideos || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
-        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Image scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is creating generic illustrative scenes. Keep this page open.</p></div>}
-        {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
-        {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
-        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`Generic illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
-      </div>
-      <div className="product-image-upload">
-        <div><b>02 · Wan 2.2 local video generation</b><p>먼저 첫 번째 장면만 생성해 결과를 확인합니다. 테스트가 통과한 뒤 5개 장면 전체를 생성하세요.</p></div>
-        <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || comfyUiStatus.status !== "ready" || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
-        <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || comfyUiStatus.status !== "ready" || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) ? `Continue remaining Wan scenes (${sceneVideoIds.filter(Boolean).length}/5)` : "Generate 5 Wan 2.2 videos"}</button>
-        <div className="scene-generation-done" role="status">저장된 Wan 영상: {sceneVideoIds.filter(Boolean).length}/5 · {wanBatchStatus}</div>
-        {sceneVideoIds.some(Boolean) && <div className="scene-image-grid">{sceneVideoIds.map((id, i) => <div className="scene-image-preview" key={i}><b>Wan Scene {i + 1}</b>{id ? <video className="render-video" src={"/api/wan-scene-video/" + encodeURIComponent(id)} controls playsInline/> : <span>저장되지 않음</span>}</div>)}</div>}
-        {generatingWanTest && <div className="planner-loading"><LoaderCircle size={16}/> 첫 번째 장면을 Wan 2.2로 생성 중입니다. 완료까지 몇 분 걸릴 수 있습니다.</div>}
-        {(generatingWanTest || generatingWanVideos) && <div className="scene-generation-status" role="status" aria-live="polite">
-          <div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan sampling {wanStepProgress.step}/{wanStepProgress.max}</b><span>{wanStepProgress.percent}%</span></div>
-          <div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanStepProgress.percent}%` }}/></div>
-          <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "ComfyUI 결과 영상 다운로드 중" : wanStepProgress.status === "saving" ? "PICKSY 영상 파일 저장 중" : wanStepProgress.status === "running" ? "ComfyUI 실행 중 · 샘플링 이벤트 대기" : wanStepProgress.status === "interrupted" ? "작업 중단 감지 · 남은 장면 이어서 생성 가능" : wanStepProgress.status === "error" ? "생성 실패" : wanStepProgress.status === "completed" ? "생성 및 파일 저장 완료" : "ComfyUI 작업 연결 또는 대기 중"}</p>
-        </div>}
-        {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
-        {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 runs in a server-managed queue. You can close this page; the local PICKSY server continues all remaining scenes. Reopen Studio to check progress.</p></div>}
-        {!generatingWanVideos && sceneVideoIds.filter(Boolean).length === 5 && <div className="scene-generation-done" role="status">5개 장면 파일 저장 확인 완료</div>}
-        {!generatingWanVideos && sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) && !wanVideoError && <div className="render-note" role="status">일부 장면만 저장되어 있습니다. 남은 장면 이어서 생성 버튼을 누르면 됩니다.</div>}
-        {wanVideoError && <div className="planner-error" role="alert"><b>{wanBatchStatus}</b><br/>{wanVideoError}</div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
       {saved && !videoUrl && <p className="render-note">먼저 Veo 3.1 Fast 클립 2개를 생성하세요. 생성이 완료되면 Render MP4를 눌러 네이티브 오디오가 포함된 8초 영상으로 연결합니다.</p>}
