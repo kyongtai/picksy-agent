@@ -631,11 +631,11 @@ export default function ContentPlanner({ products }: Props) {
     <section className="planner-panel render-panel">
       <div className="planner-panel-head"><div><span>03 · VIDEO OUTPUT</span><h2>MP4 preview</h2></div><Clapperboard size={18}/></div>
       <div className="product-image-upload">
-        <div><b>Veo 3.1 Fast · 2 × 4-second clips</b><p>Native audio · 9:16 · 720p. Clip 1 presents the everyday problem; clip 2 presents the solution and profile-link CTA. Both clips are joined into one 8-second MP4.</p></div>
+        <div><b>Veo 3.1 Fast · 2 × 4-second clips</b><p>Native audio · 9:16 · 720p. Clip 1 presents the everyday problem; clip 2 presents the solution and profile-link CTA. The server temporarily stores both clips and deletes them after the final 8-second MP4 is rendered.</p></div>
         <button className="primary" type="button" onClick={generateVeoTest} disabled={!saved || generatingVeo || rendering || generatingWanVideos || generatingImages}><Clapperboard size={14}/>{generatingVeo ? "Generating Veo clips…" : "Generate 2 Veo clips (8 sec)"}</button>
         {generatingVeo && <div className="planner-loading" role="status"><LoaderCircle size={16}/> Veo 3.1 Fast is generating two 4-second clips with native audio. This may take several minutes.</div>}
         {veoError && <div className="planner-error" role="alert">{veoError}</div>}
-        {veoVideoIds.length === 2 && <div className="scene-generation-done" role="status">2개 Veo 클립 생성 및 저장 완료 · 총 8초 · 네이티브 오디오 포함</div>}
+        {veoVideoIds.length === 2 && <div className="scene-generation-done" role="status">2개 Veo 클립 서버 임시 저장 완료 · 총 8초 · 네이티브 오디오 포함 · MP4 합성 후 자동 삭제</div>}
       </div>
       <div className="product-image-upload">
         <div><b>01 · Illustrative category scenes</b><p>No product reference image is needed. Scene images use generic category-level situations to explain the problem and the benefit; they will not show or imitate the shortlisted product.</p></div>
