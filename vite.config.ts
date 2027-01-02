@@ -7,6 +7,7 @@ import { generateWanSceneVideo, getWanProgress, readWanSceneVideo } from "./src/
 import { enqueueWanBatch, getWanBatch, retryWanBatch, resumePendingWanBatches } from "./src/server/wanBatchManager";
 import { generateProductReferenceImage } from "./src/server/productReferenceGenerator";
 import { ensureComfyUiStarted, getComfyUiStatus, stopManagedComfyUi } from "./src/server/comfyUiManager";
+import { youtubeApiPlugin } from "./src/server/youtubeApiPlugin";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
@@ -16,6 +17,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      youtubeApiPlugin(),
       {
         name: "picksy-local-ai-api",
         configureServer(server) {
@@ -362,6 +364,6 @@ export default defineConfig(({ mode }) => {
         }
       }
     ],
-    server: { host: "127.0.0.1" }
+    server: { host: "127.0.0.1", port: 5173, strictPort: true }
   };
 });
