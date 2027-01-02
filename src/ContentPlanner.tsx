@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, FileText, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
-import type { ProductCandidate } from "./types";
+import { hardFilterIssues, totalScore } from "./types";\nimport type { ProductCandidate } from "./types";
 import YoutubePublisher from "./YouTubePublisher";
 
 type Scene = { time: string; visual: string; narration: string; onScreen: string };
 type Plan = { title: string; hook: string; script: string; scenes: Scene[]; updatedAt: string };
-type Props = { products: ProductCandidate[] };
+type Props = { products: ProductCandidate[]; onProductionStart?: (id: string) => void; onProductionComplete?: (id: string) => void };
 
 const storageKey = "picksy-content-plans";
 const variationStorageKey = "picksy-content-variations";
@@ -402,6 +402,7 @@ export default function ContentPlanner({ products }: Props) {
         setRendering(false);
       }
       setGenerationProgress({ stage: "영상 제작 완료", detail: "A안 기획 3종 비교안 저장 · Veo 클립 2개 생성 · 8초 MP4 합성 완료", status: "completed" });
+      onProductionComplete?.(product.id);
     } catch (error) {
       if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
         setGenerationError("");
@@ -419,6 +420,16 @@ export default function ContentPlanner({ products }: Props) {
       setGenerationProgress(current => current.status === "error" ? current : { stage: "완료", detail: "AI 기획 요청 처리가 끝났습니다.", status: "completed" });
     }
   };
+  useEffect(() => {
+    if (!product || !plan || generating || autoStartedRef.current === product.id) return;
+    const key = "picksy-auto-production-started:" + product.id;
+    if (localStorage.getItem(key) === "1") return;
+    autoStartedRef.current = product.id;
+    localStorage.setItem(key, "1");
+    const timer = window.setTimeout(() => { void generate(); }, 350);
+    return () => window.clearTimeout(timer);
+  }, [product?.id, plan, generating]);
+
   const generateSceneImages = async () => {
     if (!product || !plan || !saved || generatingImages || plan.scenes.length !== 5) return;
     setGeneratingImages(true);
