@@ -264,6 +264,7 @@ export default function ContentPlanner({ products }: Props) {
   const generate = async () => {
     if (!product || generating) return;
     setGenerating(true);
+    onProductionStart?.(product.id);
     setGenerationError("");
     setGenerationProgress({ stage: "요청 준비", detail: "상품 정보와 검증 내용을 AI에 전달합니다.", status: "running" });
     setGenerationElapsed(0);
