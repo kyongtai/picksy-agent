@@ -210,20 +210,23 @@ export default function ContentPlanner({ products }: Props) {
       try {
         const response = await fetch("/api/wan-batch?id=" + encodeURIComponent(wanBatchId), { cache: "no-store" });
         if (!response.ok) return;
-        const batch = await response.json() as { status: string; mediaIds?: Array<string | null>; currentScene?: number; error?: string };
+        const batch = await response.json() as { status: string; mediaIds?: Array<string | null>; currentScene?: number; currentProgress?: WanProgressState; error?: string };
         if (!active) return;
         const ids = Array.isArray(batch.mediaIds) && batch.mediaIds.length === 5 ? batch.mediaIds : [null, null, null, null, null];
         localStorage.setItem(wanScenesKey(product.id), JSON.stringify(ids));
         setSceneVideoIds(ids);
         setWanVideoProgress(ids.filter(Boolean).length);
         setWanVideoScene(batch.currentScene || ids.findIndex(id => !id) + 1 || 0);
+        if (batch.currentProgress) setWanStepProgress(batch.currentProgress);
         if (batch.status === "completed") {
           setGeneratingWanVideos(false);
           setWanBatchStatus("전체 5개 장면 생성 및 저장 완료");
+          setWanStepProgress({ step: 20, max: 20, percent: 100, status: "completed" });
           setWanVideoError("");
         } else if (batch.status === "error") {
           setGeneratingWanVideos(false);
           setWanBatchStatus("중단됨 · " + ids.filter(Boolean).length + "/5개 저장 · 재개 가능");
+          setWanStepProgress({ ...((batch.currentProgress || wanStepProgress)), status: "error", error: batch.error });
           setWanVideoError(batch.error || "Wan generation stopped. Retry to continue missing scenes.");
         } else {
           setGeneratingWanVideos(true);
@@ -514,7 +517,7 @@ export default function ContentPlanner({ products }: Props) {
         {(generatingWanTest || generatingWanVideos) && <div className="scene-generation-status" role="status" aria-live="polite">
           <div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan sampling {wanStepProgress.step}/{wanStepProgress.max}</b><span>{wanStepProgress.percent}%</span></div>
           <div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanStepProgress.percent}%` }}/></div>
-          <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "ComfyUI 결과 영상 다운로드 중" : wanStepProgress.status === "saving" ? "PICKSY 영상 파일 저장 중" : wanStepProgress.status === "running" ? "ComfyUI 작업 실행 중 · 샘플링 진행률 연결 대기" : wanStepProgress.status === "interrupted" ? "작업 중단 감지 · 남은 장면 이어서 생성 가능" : wanStepProgress.status === "error" ? "생성 실패" : wanStepProgress.status === "completed" ? "생성 및 파일 저장 완료" : "ComfyUI 작업 연결 또는 대기 중"}</p>
+          <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "ComfyUI 결과 영상 다운로드 중" : wanStepProgress.status === "saving" ? "PICKSY 영상 파일 저장 중" : wanStepProgress.status === "running" ? "ComfyUI 실행 중 · 샘플링 이벤트 대기" : wanStepProgress.status === "interrupted" ? "작업 중단 감지 · 남은 장면 이어서 생성 가능" : wanStepProgress.status === "error" ? "생성 실패" : wanStepProgress.status === "completed" ? "생성 및 파일 저장 완료" : "ComfyUI 작업 연결 또는 대기 중"}</p>
         </div>}
         {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
         {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 runs in a server-managed queue. You can close this page; the local PICKSY server continues all remaining scenes. Reopen Studio to check progress.</p></div>}
