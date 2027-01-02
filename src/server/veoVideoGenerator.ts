@@ -87,7 +87,7 @@ async function generateClip(prompt: string, token: string, project: string, inde
       body: JSON.stringify({ operationName: operation.name })
     });
     const pollText = await poll.text();
-    if (!poll.ok) throw new Error(`Veo clip ${index} status check failed (HTTP ${poll.status}): ${pollText.slice(0, 500)}`);
+    if (!poll.ok) throw new Error(`Veo clip ${index} status check failed (HTTP ${poll.status}). Endpoint: ${base}:fetchPredictOperation. Operation: ${operation.name}. Content-Type: ${poll.headers.get("content-type") || "unknown"}. Response: ${pollText.slice(0, 500)}`);
     const result = JSON.parse(pollText) as {
       done?: boolean;
       error?: { message?: string };
