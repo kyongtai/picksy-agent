@@ -38,12 +38,12 @@ export async function discoverProducts(rawCategory: unknown, tavilyKey: string, 
     const checks = {
       listingVerified: c.listingVerified === "pass" ? "pass" as const : c.listingVerified === "block" ? "block" as const : "warning" as const,
       factsSourced: c.factsSourced === "pass" ? "pass" as const : c.factsSourced === "block" ? "block" as const : "warning" as const,
-      assetRightsVerified: c.assetRightsVerified === "pass" ? "pass" as const : c.assetRightsVerified === "block" ? "block" as const : "warning" as const,
-      safetyChecked: c.safetyChecked === "pass" ? "pass" as const : c.safetyChecked === "block" ? "block" as const : "warning" as const,
-      affiliateEligible: c.affiliateEligible === "pass" ? "pass" as const : c.affiliateEligible === "block" ? "block" as const : "warning" as const
+      assetRightsVerified: "warning" as const,
+      safetyChecked: "warning" as const,
+      affiliateEligible: "warning" as const
     };
     const status = Object.values(checks).includes("block") ? "blocked" : Object.values(checks).every(v => v === "pass") ? "passed" : "warning";
-    const aiReview: AIReview = { status, summary: clean(item.reviewSummary, 700) || "AI research completed; review unresolved checks.", checkedAt: new Date().toISOString(), checks, evidence: Array.isArray(item.evidence) ? item.evidence.map(x => clean(x, 300)).filter(Boolean).slice(0, 8) : [source.url] };
+    const aiReview: AIReview = { status, summary: clean(item.reviewSummary, 700) || "AI research completed; review unresolved checks.", checkedAt: new Date().toISOString(), checks, evidence: [source.url, ...source.evidence].slice(0, 8) };
     candidates.push({ id: crypto.randomUUID(), name: clean(item.name, 160) || source.title, asin, category, url: source.url, notes: clean(item.notes, 1500), scores: { demand: score(s.demand), visual: score(s.visual), intent: score(s.intent), trust: score(s.trust), economics: score(s.economics), differentiation: score(s.differentiation), repeatability: score(s.repeatability) }, verification: { listingVerified: checks.listingVerified === "pass", factsSourced: checks.factsSourced === "pass", assetRightsVerified: checks.assetRightsVerified === "pass", safetyChecked: checks.safetyChecked === "pass", affiliateEligible: checks.affiliateEligible === "pass" }, aiReview, status: "Candidate", createdAt: new Date().toISOString() });
   }
   if (!candidates.length) throw new Error("AI did not return candidates tied to verified Amazon ASIN results. Nothing was saved.");
