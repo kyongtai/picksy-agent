@@ -120,7 +120,7 @@ async function analyzeWithAgentPlatform(
       throw new Error("Google Agent Platform returned no analysis text. " +
         (payload.promptFeedback?.blockReason || payload.candidates?.[0]?.finishReason || "Empty model response."));
     }
-  const unfenced = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+      const unfenced = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
     const first = unfenced.indexOf("{");
     const last = unfenced.lastIndexOf("}");
     if (first >= 0 && last > first) {
