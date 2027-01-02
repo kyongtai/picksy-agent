@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { generateWanSceneVideo } from "./wanSceneVideoGenerator";
+import { generateWanSceneVideo, getWanProgress } from "./wanSceneVideoGenerator";
 
 type Scene = { visual?: string; narration?: string; onScreen?: string };
 type BatchInput = { productId: string; productName: string; category: string; scenes: Scene[]; existingMediaIds?: Array<string | null> };
 type Batch = {
   id: string; productId: string; productName: string; category: string; scenes: Scene[];
   mediaIds: Array<string | null>; status: "queued" | "running" | "completed" | "error";
-  currentScene: number; error?: string; createdAt: string; updatedAt: string;
+  currentScene: number; currentJobId?: string; error?: string; createdAt: string; updatedAt: string;
 };
 const file = resolve(process.cwd(), ".picksy-media", "wan-batches.json");
 const batches = new Map<string, Batch>();
@@ -33,7 +33,7 @@ function snapshot(batch: Batch) {
 }
 export function getWanBatch(id: string) {
   const batch = batches.get(id);
-  return batch ? snapshot(batch) : null;
+  return batch ? { ...snapshot(batch), currentProgress: batch.currentJobId ? getWanProgress(batch.currentJobId) : null } : null;
 }
 export function enqueueWanBatch(input: BatchInput) {
   if (!input || typeof input.productId !== "string" || !input.productId || !Array.isArray(input.scenes) || input.scenes.length !== 5) {
@@ -68,16 +68,21 @@ async function runWorker() {
         batch.updatedAt = new Date().toISOString();
         persist();
         const jobId = batch.id + ":" + (i + 1);
+        batch.currentJobId = jobId;
+        batch.updatedAt = new Date().toISOString();
+        persist();
         try {
           const result = await generateWanSceneVideo({
             jobId, productName: batch.productName, category: batch.category,
             sceneNumber: i + 1, scene: batch.scenes[i]
           });
           batch.mediaIds[i] = result.mediaId;
+          batch.currentJobId = undefined;
           batch.updatedAt = new Date().toISOString();
           persist();
         } catch (error) {
           batch.status = "error";
+          batch.currentJobId = undefined;
           batch.error = error instanceof Error ? error.message : "Wan scene generation failed.";
           batch.updatedAt = new Date().toISOString();
           persist();
@@ -85,7 +90,7 @@ async function runWorker() {
         }
       }
       if (batch.mediaIds.every(Boolean)) {
-        batch.status = "completed"; batch.error = undefined;
+        batch.status = "completed"; batch.currentJobId = undefined; batch.error = undefined;
         batch.currentScene = 5; batch.updatedAt = new Date().toISOString(); persist();
       }
       if (batch.status === "error") break;
