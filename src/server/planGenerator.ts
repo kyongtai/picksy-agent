@@ -17,7 +17,7 @@ export type GeneratedScene = { time: string; visual: string; narration: string; 
 export type GeneratedPlan = { title: string; hook: string; script: string; scenes: GeneratedScene[] };
 
 const text = (value: unknown, max = 1200) => typeof value === "string" ? value.trim().slice(0, max) : "";
-const caption = (value: unknown) => text(value, 120).replace(/[\\r\\n]+/g, " ").split(/\\s+/).filter(Boolean).slice(0, 5).join(" ").slice(0, 38);
+const caption = (value: unknown) => text(value, 120).replace(/[\r\n]+/g, " ").split(/\s+/).filter(Boolean).slice(0, 5).join(" ").slice(0, 38);
 
 // Model IDs checked against OpenRouter's current public model catalog.
 // Keep only chat-completion text models with free access. The final router is free-only.
