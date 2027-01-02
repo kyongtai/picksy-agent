@@ -8,6 +8,7 @@ import { generateWanSceneVideo, getWanProgress, readWanSceneVideo } from "./src/
 import { enqueueWanBatch, getWanBatch, retryWanBatch, resumePendingWanBatches } from "./src/server/wanBatchManager";
 import { generateProductReferenceImage } from "./src/server/productReferenceGenerator";
 import { youtubeApiPlugin } from "./src/server/youtubeApiPlugin";
+import { discoverProducts } from "./src/server/productDiscovery";
 
 const contentPlanProgress = new Map();
 function setContentPlanProgress(id, stage, detail, status = "running") {
@@ -31,6 +32,42 @@ export default defineConfig(({ mode }) => {
       {
         name: "picksy-local-ai-api",
         configureServer(server) {
+          server.middlewares.use("/api/discover-products", (req, res) => {
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            if (req.method !== "POST") { res.statusCode = 405; res.end(JSON.stringify({ error: "Method not allowed." })); return; }
+            const origin = req.headers.origin;
+            const host = req.headers.host;
+            try {
+              if (!origin || !host || new URL(origin).host !== host) throw new Error("Invalid origin");
+            } catch {
+              res.statusCode = 403; res.end(JSON.stringify({ error: "Request origin not allowed." })); return;
+            }
+            let body = "";
+            let tooLarge = false;
+            req.on("data", chunk => {
+              body += chunk;
+              if (body.length > 4000 && !tooLarge) {
+                tooLarge = true; res.statusCode = 413;
+                res.end(JSON.stringify({ error: "Product discovery request is too large." }));
+                req.destroy();
+              }
+            });
+            req.on("end", async () => {
+              if (tooLarge) return;
+              try {
+                const payload = JSON.parse(body);
+                const result = await discoverProducts(payload.category, env.TAVILY_API_KEY || "", env.OPENROUTER_API_KEY || "");
+                res.statusCode = 200;
+                res.end(JSON.stringify(result));
+              } catch (error) {
+                console.error("[PICKSY][Discovery] Search failed:", error);
+                res.statusCode = 502;
+                res.end(JSON.stringify({ error: error instanceof Error ? error.message.slice(0, 700) : "Product discovery failed." }));
+              }
+            });
+          });
+
           server.middlewares.use("/api/shutdown", async (req, res) => {
             console.info("[PICKSY][Lifecycle] /api/shutdown 요청:", req.method, new Date().toISOString());
             if (req.method !== "POST") { res.statusCode = 405; res.end("Method not allowed."); return; }
