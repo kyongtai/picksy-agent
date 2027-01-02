@@ -57,7 +57,7 @@ export default defineConfig(({ mode }) => {
               if (tooLarge) return;
               try {
                 const payload = JSON.parse(body);
-                const result = await discoverProducts(payload.category, env.TAVILY_API_KEY || "", env.GOOGLE_SERVICE_ACCOUNT_JSON || "", env.GOOGLE_CLOUD_PROJECT || "", payload.excludeAsins);
+                const result = await discoverProducts(payload.category, env.TAVILY_API_KEY || "", env.GOOGLE_SERVICE_ACCOUNT_JSON || "", env.GOOGLE_CLOUD_PROJECT || "", payload.excludeAsins, env.OPENROUTER_API_KEY || "");
                 res.statusCode = 200;
                 res.end(JSON.stringify(result));
               } catch (error) {
