@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { generateContentPlan } from "./src/server/planGenerator";
 import { renderShortVideo } from "./src/server/videoRenderer";
+import { generateVeoTestClips } from "./src/server/veoVideoGenerator";
 import { generateSceneImage } from "./src/server/sceneImageGenerator";
 import { generateWanSceneVideo, getWanProgress, readWanSceneVideo } from "./src/server/wanSceneVideoGenerator";
 import { enqueueWanBatch, getWanBatch, retryWanBatch, resumePendingWanBatches } from "./src/server/wanBatchManager";
@@ -21,7 +22,7 @@ function setContentPlanProgress(id, stage, detail, status = "running") {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  for (const key of ["WAN_COMFYUI_URL", "WAN_COMFYUI_WORKFLOW", "PICKSY_COMFYUI_DIR", "WAN_PROMPT_NODE_ID", "WAN_PROMPT_INPUT", "WAN_SIZE_NODE_ID", "WAN_VIDEO_WIDTH_INPUT", "WAN_VIDEO_HEIGHT_INPUT", "WAN_VIDEO_LENGTH_INPUT"]) {
+  for (const key of ["WAN_COMFYUI_URL", "WAN_COMFYUI_WORKFLOW", "PICKSY_COMFYUI_DIR", "WAN_PROMPT_NODE_ID", "WAN_PROMPT_INPUT", "WAN_SIZE_NODE_ID", "WAN_VIDEO_WIDTH_INPUT", "WAN_VIDEO_HEIGHT_INPUT", "WAN_VIDEO_LENGTH_INPUT", "GOOGLE_SERVICE_ACCOUNT_JSON", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_STORAGE_BUCKET"]) {
     if (env[key]) process.env[key] = env[key];
   }
   return {
@@ -360,6 +361,39 @@ export default defineConfig(({ mode }) => {
               res.setHeader("Content-Type", "application/json");
               res.end(JSON.stringify({ error: error instanceof Error ? error.message : "Video not found." }));
             }
+          });
+
+          server.middlewares.use("/api/generate-veo-test", (req, res) => {
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            if (req.method !== "POST") { res.statusCode = 405; res.end(JSON.stringify({ error: "Method not allowed." })); return; }
+            const origin = req.headers.origin;
+            const host = req.headers.host;
+            try { if (!origin || !host || new URL(origin).host !== host) throw new Error("Invalid origin"); }
+            catch { res.statusCode = 403; res.end(JSON.stringify({ error: "Request origin not allowed." })); return; }
+            let body = "";
+            let tooLarge = false;
+            req.on("data", chunk => {
+              body += chunk;
+              if (body.length > 50000 && !tooLarge) {
+                tooLarge = true; res.statusCode = 413;
+                res.end(JSON.stringify({ error: "Veo request is too large." })); req.destroy();
+              }
+            });
+            req.on("end", async () => {
+              if (tooLarge) return;
+              try {
+                const result = await generateVeoTestClips(JSON.parse(body));
+                res.statusCode = 200; res.end(JSON.stringify(result));
+              } catch (error) {
+                console.error("[PICKSY][Veo] Generation failed:", error);
+                res.statusCode = 502;
+                res.end(JSON.stringify({
+                  error: "Veo 3.1 Fast clip generation failed.",
+                  detail: error instanceof Error ? error.message.slice(0, 900) : "Unknown Veo generation error."
+                }));
+              }
+            });
           });
 
           server.middlewares.use("/api/render-video", (req, res) => {
