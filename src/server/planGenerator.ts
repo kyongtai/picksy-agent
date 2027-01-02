@@ -150,32 +150,42 @@ CRITICAL FACT AND COMPARISON RULES:
 
   const attemptErrors: string[] = [];
   for (const model of FREE_MODEL_FALLBACKS) {
-      let response: Response;
-      try {
-        response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://picksy-studio.vercel.app",
-            "X-Title": "PICKSY Studio"
-          },
-          body: JSON.stringify({
-            model,
-            temperature: 0.2,
-            max_tokens: 2200,
-            messages: [
-              { role: "system", content: system },
-              { role: "user", content: JSON.stringify(user) }
-            ]
-          }),
-          signal: AbortSignal.timeout(12000)
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "network request failed";
-        attemptErrors.push(`${model}: request failed — ${message.slice(0, 180)}`);
-        continue;
+      let response: Response | null = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+              "HTTP-Referer": "https://picksy-studio.vercel.app",
+              "X-Title": "PICKSY Studio"
+            },
+            body: JSON.stringify({
+              model,
+              temperature: 0.2,
+              max_tokens: 2200,
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: JSON.stringify(user) }
+              ]
+            }),
+            // Free providers can take longer to start and stream their response.
+            signal: AbortSignal.timeout(30000)
+          });
+          if (response.status !== 429 || attempt === 1) break;
+          const retryAfter = Number(response.headers.get("retry-after") || "4");
+          const waitMs = Number.isFinite(retryAfter) ? Math.min(6000, Math.max(2000, retryAfter * 1000)) : 4000;
+          attemptErrors.push(`${model}: HTTP 429 — retrying once after ${Math.round(waitMs / 1000)}s`);
+          await new Promise(resolve => setTimeout(resolve, waitMs));
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "network request failed";
+          attemptErrors.push(`${model}: request failed — ${message.slice(0, 180)}`);
+          response = null;
+          break;
+        }
       }
+      if (!response) continue;
 
       let rawResponse: string;
       try {
@@ -241,10 +251,34 @@ CRITICAL FACT AND COMPARISON RULES:
       return { status: 200, body: { plan, model: actualModel } };
   }
 
+  // Last-resort deterministic plan: keep production unblocked without inventing product claims.
+  const category = product.category || "everyday product";
+  const productName = product.name;
+  const fallbackPlan: GeneratedPlan = {
+    title: `${productName} | A smarter choice for everyday use`,
+    hook: `Still dealing with the usual frustrations of ${category}?`,
+    script: [
+      `Still dealing with the usual frustrations of ${category}?`,
+      "Some basic options can make everyday use more frustrating than it needs to be.",
+      "Look for a feature that directly solves the problem you care about.",
+      `[VERIFY PRODUCT DETAIL: add one sourced advantage of ${productName}.]`,
+      "Use this instead. Find the product link on our channel profile. Affiliate link; we may earn a commission."
+    ].join("\n\n"),
+    scenes: [
+      { time: "0–4s", visual: `Generic ${category} everyday frustration; no branded product shown.`, narration: `Still dealing with the usual frustrations of ${category}?`, onScreen: "A common frustration?" },
+      { time: "4–9s", visual: "Close-up of a generic conventional option causing a plausible inconvenience.", narration: "Some basic options can make everyday use more frustrating than it needs to be.", onScreen: "The usual trade-off" },
+      { time: "9–15s", visual: "Illustrate the buying criterion that would address the category problem.", narration: "Look for a feature that directly solves the problem you care about.", onScreen: "Look for the right feature" },
+      { time: "15–24s", visual: "Neutral lifestyle scene; leave room for a verified benefit caption.", narration: `[VERIFY PRODUCT DETAIL: add a sourced advantage of ${productName}.]`, onScreen: "[Verified advantage]" },
+      { time: "24–30s", visual: "Clean category-themed end card with no product or brand imitation.", narration: "Use this instead. Find the product link on our channel profile. Affiliate link; we may earn a commission.", onScreen: "Link in Profile · #ad" }
+    ]
+  };
   return {
-    status: 502,
+    status: 200,
     body: {
-      error: "All configured free AI models failed to produce a complete five-scene storyboard. No incomplete plan was saved.",
+      plan: fallbackPlan,
+      model: "PICKSY safe fallback template (AI providers unavailable)",
+      warning: "AI providers were unavailable. This is a conservative draft; replace every [VERIFY PRODUCT DETAIL] placeholder with a sourced product fact before use.",
+      fallback: true,
       detail: attemptErrors.join(" | ").slice(0, 1800),
       triedModels: FREE_MODEL_FALLBACKS
     }

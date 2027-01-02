@@ -7,6 +7,26 @@ type Plan = { title: string; hook: string; script: string; scenes: Scene[]; upda
 type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
+type WanProgressState = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
+type ComfyUiStatus = { status: "checking" | "starting" | "ready" | "stopped" | "error"; url: string; managedByPicksy: boolean; message: string };
+const wanRecoveryKey = "picksy-wan-active-job";
+const wanScenesKey = (productId: string) => "picksy-wan-scenes:" + productId;
+type WanRecovery = { jobId: string; mode: "batch" | "test"; productId: string; sceneNumber: number; startedAt: string };
+async function requestWanSceneVideo(payload: Record<string, unknown>, onProgress: (progress: WanProgressState) => void, recovery: Omit<WanRecovery, "jobId" | "startedAt">) {
+  const jobId = crypto.randomUUID();
+  const savedJob: WanRecovery = { ...recovery, jobId, startedAt: new Date().toISOString() };
+  localStorage.setItem(wanRecoveryKey, JSON.stringify(savedJob));
+  let requestDone = false;
+  const request = fetch("/api/generate-scene-video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, jobId }) }).finally(() => { requestDone = true; });
+  while (!requestDone) {
+    try {
+      const response = await fetch("/api/wan-progress/" + encodeURIComponent(jobId), { cache: "no-store" });
+      if (response.ok) onProgress(await response.json() as WanProgressState);
+    } catch { /* keep waiting */ }
+    if (!requestDone) await new Promise(resolve => window.setTimeout(resolve, 1000));
+  }
+  return request;
+}
 function starterPlan(product: ProductCandidate): Plan {
   const name = product.name.trim() || "[Product name]";
   const category = product.category.trim() || "everyday product";
@@ -43,16 +63,42 @@ export default function ContentPlanner({ products }: Props) {
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
   const [generatedModel, setGeneratedModel] = useState("");
+  const [generationWarning, setGenerationWarning] = useState("");
   const [rendering, setRendering] = useState(false);
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
   const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);
+  const [sceneVideoIds, setSceneVideoIds] = useState<Array<string | null>>([null, null, null, null, null]);
+  const [generatingWanVideos, setGeneratingWanVideos] = useState(false);
+  const [wanVideoProgress, setWanVideoProgress] = useState(0);
+  const [wanVideoScene, setWanVideoScene] = useState(0);
+  const [wanStepProgress, setWanStepProgress] = useState<WanProgressState>({ step: 0, max: 20, percent: 0, status: "idle" });
+  const [comfyUiStatus, setComfyUiStatus] = useState<ComfyUiStatus>({ status: "checking", url: "http://127.0.0.1:8188", managedByPicksy: false, message: "ComfyUI 상태 확인 중" });
+  const [wanVideoError, setWanVideoError] = useState("");
+  const [wanBatchStatus, setWanBatchStatus] = useState("대기 중");
+  const [wanTestVideoUrl, setWanTestVideoUrl] = useState("");
+  const [generatingWanTest, setGeneratingWanTest] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
   const [imageGenerationError, setImageGenerationError] = useState("");
   const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
   const [imageGenerationScene, setImageGenerationScene] = useState(0);
   const [conceptOpen, setConceptOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const refreshComfyUi = async () => {
+      try {
+        const response = await fetch("/api/comfyui/status", { cache: "no-store" });
+        const status = await response.json() as ComfyUiStatus;
+        if (active) setComfyUiStatus(status);
+      } catch {
+        if (active) setComfyUiStatus(current => ({ ...current, status: "error", message: "PICKSY 서버에서 ComfyUI 상태를 확인할 수 없습니다." }));
+      }
+    };
+    void refreshComfyUi();
+    const timer = window.setInterval(refreshComfyUi, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
@@ -61,10 +107,93 @@ export default function ContentPlanner({ products }: Props) {
     setSaved(Boolean(plans[product.id]));
     setGenerationError("");
     setGeneratedModel("");
+    setGenerationWarning("");
     setRenderError("");
     setVideoUrl("");
     setSceneImages([null, null, null, null, null]);
+    try {
+      const restored = JSON.parse(localStorage.getItem(wanScenesKey(product.id)) || "null") as Array<string | null> | null;
+      const restoredIds = Array.isArray(restored) && restored.length === 5 ? restored : [null, null, null, null, null];
+      setSceneVideoIds(restoredIds);
+      const restoredCount = restoredIds.filter(Boolean).length;
+      setWanBatchStatus(restoredCount === 5 ? "전체 5개 장면 생성 및 저장 완료" : restoredCount > 0 ? restoredCount + "/5개 장면 저장됨 · 남은 장면 이어서 생성 가능" : "대기 중");
+    } catch { setSceneVideoIds([null, null, null, null, null]); }
     setImageGenerationProgress(0);
+    setWanVideoProgress(0);
+    setWanTestVideoUrl("");
+  }, [product?.id]);
+
+  useEffect(() => {
+    let recovery: WanRecovery | null = null;
+    try { recovery = JSON.parse(localStorage.getItem(wanRecoveryKey) || "null") as WanRecovery | null; } catch { recovery = null; }
+    if (!recovery || recovery.productId !== product?.id || !/^[0-9a-f-]{36}$/i.test(recovery.jobId)) return;
+    let stopped = false;
+    let missingProgressCount = 0;
+    setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
+    if (recovery.mode === "batch") {
+      setGeneratingWanVideos(true);
+      setWanVideoScene(recovery.sceneNumber);
+    } else setGeneratingWanTest(true);
+    const poll = async () => {
+      if (stopped) return;
+      try {
+        const response = await fetch("/api/wan-progress/" + encodeURIComponent(recovery!.jobId), { cache: "no-store" });
+        if (response.status === 404) {
+          missingProgressCount += 1;
+          if (missingProgressCount >= 10) {
+            stopped = true;
+            setWanVideoError("저장된 작업 기록을 찾을 수 없습니다. ComfyUI/PICKSY 서버가 재시작되었거나 작업 기록이 유실됐을 수 있습니다.");
+            setWanBatchStatus("작업 기록 없음 · 저장된 장면은 유지됩니다");
+            localStorage.removeItem(wanRecoveryKey);
+            setGeneratingWanVideos(false);
+            setGeneratingWanTest(false);
+            setWanVideoScene(0);
+          }
+          return;
+        }
+        if (!response.ok) return;
+        missingProgressCount = 0;
+        const progress = await response.json() as WanProgressState & { mediaId?: string; extension?: string; sceneNumber?: number };
+        if (stopped) return;
+        setWanStepProgress(progress);
+        if (progress.status === "completed" && progress.mediaId) {
+          stopped = true;
+          if (recovery!.mode === "batch") {
+            const restoredScenes = (() => {
+              try {
+                const value = JSON.parse(localStorage.getItem(wanScenesKey(recovery!.productId)) || "null");
+                return Array.isArray(value) && value.length === 5 ? value as Array<string | null> : [null, null, null, null, null];
+              } catch { return [null, null, null, null, null]; }
+            })();
+            restoredScenes[(progress.sceneNumber || recovery!.sceneNumber) - 1] = progress.mediaId;
+            localStorage.setItem(wanScenesKey(recovery!.productId), JSON.stringify(restoredScenes));
+            setSceneVideoIds(restoredScenes);
+            setWanVideoProgress(current => Math.max(current, progress.sceneNumber || recovery!.sceneNumber));
+            const savedCount = restoredScenes.filter(Boolean).length;
+            setWanBatchStatus(savedCount === 5 ? "전체 5개 장면 생성 및 저장 완료" : "Scene " + (progress.sceneNumber || recovery!.sceneNumber) + " 저장 확인 · " + savedCount + "/5개 · 남은 장면 이어서 생성 가능");
+          } else {
+            setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(progress.mediaId));
+          }
+          localStorage.removeItem(wanRecoveryKey);
+          setGeneratingWanVideos(false);
+          setGeneratingWanTest(false);
+          setWanVideoScene(0);
+          return;
+        }
+        if (progress.status === "error" || progress.status === "interrupted") {
+          stopped = true;
+          setWanVideoError(progress.error || "Wan 2.2 generation failed while the page was away.");
+          setWanBatchStatus("중단 또는 실패 · " + (progress.error || "오류 원인 확인 필요"));
+          localStorage.removeItem(wanRecoveryKey);
+          setGeneratingWanVideos(false);
+          setGeneratingWanTest(false);
+          setWanVideoScene(0);
+        }
+      } catch { /* retry while the local ComfyUI job is running */ }
+    };
+    void poll();
+    const timer = window.setInterval(() => { void poll(); }, 1500);
+    return () => { stopped = true; window.clearInterval(timer); };
   }, [product?.id]);
 
   useEffect(() => () => {
@@ -76,6 +205,14 @@ export default function ContentPlanner({ products }: Props) {
     setSaved(false);
     setVideoUrl("");
     setRenderError("");
+    setSceneImages([null, null, null, null, null]);
+    setSceneVideoIds([null, null, null, null, null]);
+    if (product) localStorage.removeItem(wanScenesKey(product.id));
+    setImageGenerationProgress(0);
+    setWanVideoProgress(0);
+    setImageGenerationError("");
+    setWanVideoError("");
+    setWanTestVideoUrl("");
   };
   const save = () => {
     if (!product || !plan) return;
@@ -90,8 +227,17 @@ export default function ContentPlanner({ products }: Props) {
       setSaved(false);
       setGenerationError("");
       setGeneratedModel("");
+      setGenerationWarning("");
       setRenderError("");
       setVideoUrl("");
+      setSceneImages([null, null, null, null, null]);
+      setSceneVideoIds([null, null, null, null, null]);
+      localStorage.removeItem(wanScenesKey(product.id));
+      setImageGenerationProgress(0);
+      setWanVideoProgress(0);
+      setImageGenerationError("");
+      setWanVideoError("");
+      setWanTestVideoUrl("");
     }
   };
   const copyScript = async () => {
@@ -102,8 +248,16 @@ export default function ContentPlanner({ products }: Props) {
     setGenerating(true);
     setGenerationError("");
     setGeneratedModel("");
+    setGenerationWarning("");
     setVideoUrl("");
     setRenderError("");
+    setSceneImages([null, null, null, null, null]);
+    setSceneVideoIds([null, null, null, null, null]);
+    localStorage.removeItem(wanScenesKey(product.id));
+    setImageGenerationProgress(0);
+    setWanVideoProgress(0);
+    setImageGenerationError("");
+    setWanVideoError("");
     try {
       const response = await fetch("/api/generate-script", {
         method: "POST",
@@ -114,7 +268,7 @@ export default function ContentPlanner({ products }: Props) {
         })
       });
       const responseText = await response.text();
-      let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string };
+      let data: { error?: string; detail?: string; plan?: Omit<Plan, "updatedAt">; model?: string; warning?: string };
       try {
         data = responseText.trim()
           ? JSON.parse(responseText) as typeof data
@@ -129,6 +283,7 @@ export default function ContentPlanner({ products }: Props) {
       setPlan({ ...data.plan, updatedAt: new Date().toISOString() });
       setSaved(false);
       setGeneratedModel(data.model || "OpenRouter free model");
+      setGenerationWarning(data.warning || "");
     } catch (error) {
       setGenerationError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
     } finally {
@@ -183,6 +338,67 @@ export default function ContentPlanner({ products }: Props) {
       setImageGenerationScene(0);
     }
   };
+  const generateWanVideos = async () => {
+    if (!product || !plan || !saved || generatingWanVideos || plan.scenes.length !== 5) return;
+    setGeneratingWanVideos(true);
+    setWanVideoError("");
+    setWanBatchStatus("생성 요청 중");
+    setWanVideoProgress(sceneVideoIds.filter(Boolean).length);
+    setWanVideoScene(sceneVideoIds.findIndex(id => !id) + 1 || 1);
+    const generated: Array<string | null> = [...sceneVideoIds];
+    setVideoUrl("");
+    try {
+      for (let i = 0; i < 5; i++) {
+        if (generated[i]) continue;
+        setWanVideoScene(i + 1);
+        setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
+        const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] }, setWanStepProgress, { mode: "batch", productId: product.id, sceneNumber: i + 1 });
+        const responseText = await response.text();
+        let data: { mediaId?: string; error?: string; detail?: string };
+        try { data = JSON.parse(responseText) as typeof data; }
+        catch { data = { error: "Wan 2.2 returned an invalid response." }; }
+        if (!response.ok || !data.mediaId) throw new Error(`Scene ${i + 1}: ${data.detail || data.error || "Video generation failed."}`);
+        generated[i] = data.mediaId;
+        localStorage.setItem(wanScenesKey(product.id), JSON.stringify(generated));
+        localStorage.removeItem(wanRecoveryKey);
+        setSceneVideoIds([...generated]);
+        setWanVideoProgress(i + 1);
+        setWanBatchStatus("Scene " + (i + 1) + " 저장 완료 (" + (i + 1) + "/5)");
+      }
+      setWanBatchStatus("전체 5개 장면 생성 및 저장 완료");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Wan 2.2 video generation failed.";
+      const count = generated.filter(Boolean).length;
+      setWanVideoError(message);
+      localStorage.removeItem(wanRecoveryKey);
+      setWanBatchStatus(count ? "중단됨 · " + count + "/5개 저장 완료 · 나머지 장면은 이어서 생성 가능" : "실패 또는 중단 · 저장된 장면 없음");
+    } finally {
+      setGeneratingWanVideos(false);
+      setWanVideoScene(0);
+    }
+  };
+  const generateWanTestVideo = async () => {
+    if (!product || !plan || !saved || generatingWanTest || generatingWanVideos || generatingImages || rendering || !plan.scenes[0]) return;
+    setGeneratingWanTest(true);
+    setWanVideoError("");
+    setWanTestVideoUrl("");
+    try {
+      setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
+      const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] }, setWanStepProgress, { mode: "test", productId: product.id, sceneNumber: 1 });
+      const responseText = await response.text();
+      let data: { mediaId?: string; extension?: string; error?: string; detail?: string };
+      try { data = JSON.parse(responseText) as typeof data; }
+      catch { data = { error: "Wan 2.2 returned an invalid response." }; }
+      if (!response.ok || !data.mediaId) throw new Error(data.detail || data.error || "Wan 2.2 test generation failed.");
+      localStorage.removeItem(wanRecoveryKey);
+      setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(data.mediaId));
+    } catch (error) {
+      setWanVideoError(error instanceof Error ? error.message : "Wan 2.2 test generation failed.");
+      localStorage.removeItem(wanRecoveryKey);
+    } finally {
+      setGeneratingWanTest(false);
+    }
+  };
   const renderVideo = async () => {
     if (!product || !plan || !saved || rendering) return;
     setRendering(true);
@@ -192,7 +408,7 @@ export default function ContentPlanner({ products }: Props) {
       const response = await fetch("/api/render-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, sceneImages })
+        body: JSON.stringify({ title: plan.title, productName: product.name, scenes: plan.scenes, sceneImages, sceneVideoIds })
       });
       if (!response.ok) {
         let message = `Video rendering failed (HTTP ${response.status}).`;
@@ -221,14 +437,15 @@ export default function ContentPlanner({ products }: Props) {
 
   return <div className="planner">
     <div className="page-heading"><div><div className="eyebrow">PHASE 2 · CONTENT PLANNING</div><h1>Build your Short.</h1><p>Generate an English script and a scene-by-scene production brief.</p></div><div className="planner-actions">
-      <button className="primary" onClick={generate} disabled={generating}><WandSparkles size={15}/>{generating ? "Generating..." : "Generate with AI"}</button>
-      <button className="secondary" onClick={reset} disabled={generating || rendering}><RotateCcw size={15}/> Reset draft</button>
-      <button className="secondary" onClick={save} disabled={generating || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
-      <button className="primary" onClick={renderVideo} disabled={!saved || generating || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
+      <button className="primary" onClick={generate} disabled={generating || generatingWanVideos || generatingImages || rendering}><WandSparkles size={15}/>{generating ? "Generating..." : "Generate with AI"}</button>
+      <button className="secondary" onClick={reset} disabled={generating || generatingWanVideos || generatingImages || rendering}><RotateCcw size={15}/> Reset draft</button>
+      <button className="secondary" onClick={save} disabled={generating || generatingWanVideos || generatingImages || rendering}><Save size={15}/> {saved ? "Saved" : "Save plan"}</button>
+      <button className="primary" onClick={renderVideo} disabled={!saved || generating || generatingWanVideos || generatingImages || rendering}><Clapperboard size={15}/>{rendering ? "Rendering..." : "Render MP4"}</button>
     </div></div>
     <div className="planner-product"><div><span>SHORTLISTED PRODUCT</span><strong>{product.name}</strong><small>{product.category} · ASIN {product.asin}</small></div><select aria-label="Select shortlisted product" value={product.id} onChange={e => setProductId(e.target.value)}>{eligible.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
     {generationError && <div className="planner-error" role="alert"><b>AI generation failed.</b> {generationError}</div>}
     {generatedModel && <div className="planner-generated"><Sparkles size={14}/> Generated with {generatedModel}. Review every product claim before use.</div>}
+    {generationWarning && <div className="planner-error" role="status">{generationWarning}</div>}
     {generating && <div className="planner-loading"><LoaderCircle size={16}/> Creating your English script and five-scene storyboard…</div>}
     {renderError && <div className="planner-error" role="alert"><b>MP4 rendering failed.</b> {renderError}</div>}
     {rendering && <div className="planner-loading"><LoaderCircle size={16}/> Rendering five scenes into a 1080 × 1920 MP4…</div>}
@@ -250,15 +467,38 @@ export default function ContentPlanner({ products }: Props) {
         <div><b>01 · Illustrative category scenes</b><p>No product reference image is needed. Scene images use generic category-level situations to explain the problem and the benefit; they will not show or imitate the shortlisted product.</p></div>
       </div>
       <div className="product-image-upload">
-        <div><b>02 · Generate five scene images</b><p>Draw Things creates five distinct text-to-image scenes from the storyboard. The script should focus on verified advantages of the shortlisted item while using category-level problems only as context.</p></div>
-        <button className="primary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
-        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is creating a generic illustrative scene. Keep this page open.</p></div>}
+        <div><b>01 · Generate five illustrative scene images (Draw Things)</b><p>Optional fallback: create generic category-level images locally. These images do not represent the exact shortlisted product.</p></div>
+        <button className="secondary" type="button" onClick={generateSceneImages} disabled={!saved || generatingImages || generatingWanVideos || rendering}><WandSparkles size={14}/>{generatingImages ? `Generating ${imageGenerationProgress}/5…` : "Generate 5 scene images"}</button>
+        {generatingImages && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Image scene {imageGenerationScene} of 5</b><span>{imageGenerationProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${imageGenerationProgress * 20}%` }}/></div><p>Draw Things is creating generic illustrative scenes. Keep this page open.</p></div>}
         {!generatingImages && imageGenerationProgress === 5 && !imageGenerationError && <div className="scene-generation-done" role="status">5개 장면 이미지 생성 완료</div>}
         {imageGenerationError && <div className="planner-error" role="alert">{imageGenerationError}</div>}
-        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`AI generated illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
+        {sceneImages.some(Boolean) && <div className="scene-image-grid">{sceneImages.map((image, i) => <div className="scene-image-preview" key={i}><b>Scene {i + 1}</b>{image ? <img src={image} alt={`Generic illustrative category scene ${i + 1}`} /> : <span>Not generated</span>}</div>)}</div>}
+      </div>
+      <div className="product-image-upload">
+        <div><b>02 · Wan 2.2 local video generation</b><p>먼저 첫 번째 장면만 생성해 결과를 확인합니다. 테스트가 통과한 뒤 5개 장면 전체를 생성하세요.</p></div>
+        <div className="scene-generation-done" role="status" aria-live="polite">
+          <b>ComfyUI 서버: {comfyUiStatus.status === "ready" ? "실행 중 · 연결됨" : comfyUiStatus.status === "starting" || comfyUiStatus.status === "checking" ? "시작 또는 연결 확인 중" : comfyUiStatus.status === "stopped" ? "중지됨" : "실행 오류"}</b>
+          <p>{comfyUiStatus.message} {comfyUiStatus.managedByPicksy ? "· PICKSY가 실행 관리 중" : ""}</p>
+          {comfyUiStatus.status !== "ready" && <button className="secondary" type="button" onClick={async () => { setComfyUiStatus(current => ({ ...current, status: "starting", message: "ComfyUI 시작 요청 중" })); try { const response = await fetch("/api/comfyui/status", { cache: "no-store" }); setComfyUiStatus(await response.json() as ComfyUiStatus); } catch { setComfyUiStatus(current => ({ ...current, status: "error", message: "ComfyUI 상태 확인 실패" })); } }}>ComfyUI 시작 / 재연결</button>}
+        </div>
+        <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || comfyUiStatus.status !== "ready" || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
+        <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || comfyUiStatus.status !== "ready" || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) ? `Continue remaining Wan scenes (${sceneVideoIds.filter(Boolean).length}/5)` : "Generate 5 Wan 2.2 videos"}</button>
+        <div className="scene-generation-done" role="status">저장된 Wan 영상: {sceneVideoIds.filter(Boolean).length}/5 · {wanBatchStatus}</div>
+        {sceneVideoIds.some(Boolean) && <div className="scene-image-grid">{sceneVideoIds.map((id, i) => <div className="scene-image-preview" key={i}><b>Wan Scene {i + 1}</b>{id ? <video className="render-video" src={"/api/wan-scene-video/" + encodeURIComponent(id)} controls playsInline/> : <span>저장되지 않음</span>}</div>)}</div>}
+        {generatingWanTest && <div className="planner-loading"><LoaderCircle size={16}/> 첫 번째 장면을 Wan 2.2로 생성 중입니다. 완료까지 몇 분 걸릴 수 있습니다.</div>}
+        {(generatingWanTest || generatingWanVideos) && <div className="scene-generation-status" role="status" aria-live="polite">
+          <div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan sampling {wanStepProgress.step}/{wanStepProgress.max}</b><span>{wanStepProgress.percent}%</span></div>
+          <div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanStepProgress.percent}%` }}/></div>
+          <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "ComfyUI 결과 영상 다운로드 중" : wanStepProgress.status === "saving" ? "PICKSY 영상 파일 저장 중" : wanStepProgress.status === "running" ? "ComfyUI 작업 실행 중 · 샘플링 진행률 연결 대기" : wanStepProgress.status === "interrupted" ? "작업 중단 감지 · 남은 장면 이어서 생성 가능" : wanStepProgress.status === "error" ? "생성 실패" : wanStepProgress.status === "completed" ? "생성 및 파일 저장 완료" : "ComfyUI 작업 연결 또는 대기 중"}</p>
+        </div>}
+        {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
+        {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 runs on local ComfyUI. You can leave this page; return to restore the active scene. If a batch is interrupted, generate again to continue missing scenes.</p></div>}
+        {!generatingWanVideos && sceneVideoIds.filter(Boolean).length === 5 && <div className="scene-generation-done" role="status">5개 장면 파일 저장 확인 완료</div>}
+        {!generatingWanVideos && sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) && !wanVideoError && <div className="render-note" role="status">일부 장면만 저장되어 있습니다. 남은 장면 이어서 생성 버튼을 누르면 됩니다.</div>}
+        {wanVideoError && <div className="planner-error" role="alert"><b>{wanBatchStatus}</b><br/>{wanVideoError}</div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft with separate scene images, slow zoom, scene fades and captions. Generated illustrative category scenes are used; no linked product image is inserted. Voice audio is not included yet.</p>}
+      {saved && !videoUrl && <p className="render-note">30초 세로형 초안으로 렌더링합니다. 저장된 Wan 영상은 장면별로 사용하고, 없는 장면만 이미지로 대체합니다. 음성 오디오는 아직 포함되지 않습니다.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;

@@ -10,6 +10,7 @@ type RenderRequest = {
   scenes?: RenderScene[];
   productImage?: string;
   sceneImages?: Array<string | null>;
+  sceneVideoIds?: Array<string | null>;
 };
 const backgrounds = ["0x182235", "0x202b32", "0x292438", "0x1e302e", "0x182235"];
 
@@ -69,6 +70,8 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
     ? data.sceneImages.slice(0, 5).map(value => decodeProductImage(value))
     : [];
   while (sceneImages.length < 5) sceneImages.push(null);
+  const sceneVideoIds = Array.isArray(data.sceneVideoIds) ? data.sceneVideoIds.slice(0, 5) : [];
+  while (sceneVideoIds.length < 5) sceneVideoIds.push(null);
 
   const fontCandidates = [
     "/System/Library/Fonts/Supplemental/Arial.ttf",
@@ -88,6 +91,7 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
     const inputs: string[] = [];
     const filters: string[] = [];
     const imagePaths: Array<string | null> = [];
+    const videoPaths: Array<string | null> = [];
 
     for (let i = 0; i < 5; i++) {
       const image = sceneImages[i] || fallbackImage;
@@ -98,14 +102,31 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       } else {
         imagePaths.push(null);
       }
+      const videoId = sceneVideoIds[i];
+      if (typeof videoId === "string" && /^[0-9a-f-]{36}$/i.test(videoId)) {
+        const candidates = ["mp4", "webm"].map(ext => join(process.cwd(), ".picksy-media", videoId + "." + ext));
+        let found: string | null = null;
+        for (const candidate of candidates) {
+          try { await access(candidate); found = candidate; break; } catch { /* try next extension */ }
+        }
+        videoPaths.push(found);
+      } else {
+        videoPaths.push(null);
+      }
     }
+    // Use every available Wan clip in its matching scene. Missing clips fall back to that scene's image.
+    const availableWanClips = videoPaths.filter(Boolean).length;
+    console.info("[PICKSY] Rendering with Wan clips:", availableWanClips, "/ 5");
 
     for (let i = 0; i < 5; i++) {
       const backgroundInputIndex = inputs.filter(value => value === "-i").length;
       inputs.push("-f", "lavfi", "-i", `color=c=${backgrounds[i]}:s=1080x1920:r=30:d=6`);
       const imagePath = imagePaths[i];
+      const videoPath = videoPaths[i];
+      const videoInputIndex = inputs.filter(value => value === "-i").length;
+      if (videoPath) inputs.push("-stream_loop", "-1", "-i", videoPath);
       const imageInputIndex = inputs.filter(value => value === "-i").length;
-      if (imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
+      if (!videoPath && imagePath) inputs.push("-loop", "1", "-framerate", "30", "-t", "6", "-i", imagePath);
 
       const labelFile = join(work, `label-${i}.txt`);
       const titleFile = join(work, "title.txt");
@@ -121,14 +142,16 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
       const zoom = i % 2 === 0
         ? "zoompan=z='min(zoom+0.00045,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=180:s=760x760:fps=30"
         : "zoompan=z='if(lte(on,1),1.08,max(zoom-0.00045,1.0))':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=180:s=760x760:fps=30";
-      const base = imagePath
-        ? `[${imageInputIndex}:v]scale=760:760:force_original_aspect_ratio=decrease,pad=760:760:(ow-iw)/2:(oh-ih)/2:color=black@0,${zoom},format=rgba[product${i}];[${backgroundInputIndex}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
-        : `[${backgroundInputIndex}:v]`;
+      const base = videoPath
+        ? `[${videoInputIndex}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,trim=duration=6,setpts=PTS-STARTPTS,format=rgba[wan${i}];[${backgroundInputIndex}:v][wan${i}]overlay=shortest=1,`
+        : imagePath
+          ? `[${imageInputIndex}:v]scale=760:760:force_original_aspect_ratio=decrease,pad=760:760:(ow-iw)/2:(oh-ih)/2:color=black@0,${zoom},format=rgba[product${i}];[${backgroundInputIndex}:v][product${i}]overlay=x=(W-w)/2:y=420:shortest=1,`
+          : `[${backgroundInputIndex}:v]`;
 
       filters.push(base +
         `drawtext=fontfile=${fontPath}:textfile=${titleFile}:fontcolor=white@0.72:fontsize=28:x=80:y=150,` +
-        `drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=58:line_spacing=16:x=(w-text_w)/2:y=${imagePath ? 1250 : 560}:box=1:boxcolor=0x101114@0.35:boxborderw=30,` +
-        `drawtext=fontfile=${fontPath}:textfile=${visualFile}:fontcolor=white:fontsize=32:line_spacing=14:x=(w-text_w)/2:y=${imagePath ? 1450 : 850}:box=1:boxcolor=0x101114@0.5:boxborderw=26,` +
+        `drawtext=fontfile=${fontPath}:textfile=${labelFile}:fontcolor=0xD9F36A:fontsize=58:line_spacing=16:x=(w-text_w)/2:y=${videoPath || imagePath ? 1250 : 560}:box=1:boxcolor=0x101114@0.35:boxborderw=30,` +
+        `drawtext=fontfile=${fontPath}:textfile=${visualFile}:fontcolor=white:fontsize=32:line_spacing=14:x=(w-text_w)/2:y=${videoPath || imagePath ? 1450 : 850}:box=1:boxcolor=0x101114@0.5:boxborderw=26,` +
         `drawtext=fontfile=${fontPath}:textfile=${narrationFile}:fontcolor=0xE3E5E8:fontsize=26:line_spacing=12:x=(w-text_w)/2:y=1660:box=1:boxcolor=0x101114@0.72:boxborderw=22,fade=t=in:st=0:d=0.3,fade=t=out:st=5.7:d=0.3[v${i}]`
       );
     }
