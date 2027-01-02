@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createWriteStream, existsSync } from "node:fs";
+import { closeSync, existsSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -59,15 +59,21 @@ export async function ensureComfyUiStarted(): Promise<ComfyStatus> {
     }
     state = { status: "starting", url: config.url, managedByPicksy: false, message: "Starting local ComfyUI. First startup may take a little while." };
     // Keep ComfyUI independent from Vite/Client restarts so active Wan renders survive.
-    const comfyLog = createWriteStream(join(config.installDir, "picksy-comfyui.log"), { flags: "a" });
-    child = spawn(config.pythonPath, ["main.py", "--listen", "127.0.0.1", "--port", config.port], {
-      cwd: config.installDir,
-      env: { ...process.env, PYTHONUNBUFFERED: "1" },
-      detached: true,
-      stdio: ["ignore", comfyLog, comfyLog]
-    });
+    // Pass an already-open numeric file descriptor to spawn. A
+    // createWriteStream has fd=null until its asynchronous "open" event;
+    // passing it immediately to child_process.spawn causes ERR_INVALID_ARG_VALUE.
+    const comfyLogFd = openSync(join(config.installDir, "picksy-comfyui.log"), "a");
+    try {
+      child = spawn(config.pythonPath, ["main.py", "--listen", "127.0.0.1", "--port", config.port], {
+        cwd: config.installDir,
+        env: { ...process.env, PYTHONUNBUFFERED: "1" },
+        detached: true,
+        stdio: ["ignore", comfyLogFd, comfyLogFd]
+      });
+    } finally {
+      closeSync(comfyLogFd);
+    }
     child.unref();
-    child.once("close", () => comfyLog.end());
     child.once("error", error => { state = { status: "error", url: config.url, managedByPicksy: false, message: "Could not start ComfyUI: " + error.message }; child = null; startPromise = null; });
     child.once("exit", (code, signal) => { console.info("[PICKSY] Managed ComfyUI exited:", code, signal); child = null; if (state.status !== "error") state = { status: "stopped", url: config.url, managedByPicksy: false, message: "ComfyUI process stopped." }; startPromise = null; });
     if (await waitUntilReady(config.url, 180_000)) state = { status: "ready", url: config.url, managedByPicksy: true, message: "ComfyUI started and is ready." };
