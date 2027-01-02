@@ -73,6 +73,7 @@ export default function ContentPlanner({ products }: Props) {
   const [wanVideoScene, setWanVideoScene] = useState(0);
   const [wanStepProgress, setWanStepProgress] = useState<WanProgressState>({ step: 0, max: 20, percent: 0, status: "idle" });
   const [wanVideoError, setWanVideoError] = useState("");
+  const [wanBatchStatus, setWanBatchStatus] = useState("대기 중");
   const [wanTestVideoUrl, setWanTestVideoUrl] = useState("");
   const [generatingWanTest, setGeneratingWanTest] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
@@ -133,6 +134,7 @@ export default function ContentPlanner({ products }: Props) {
             localStorage.setItem(wanScenesKey(recovery!.productId), JSON.stringify(restoredScenes));
             setSceneVideoIds(restoredScenes);
             setWanVideoProgress(current => Math.max(current, progress.sceneNumber || recovery!.sceneNumber));
+            setWanBatchStatus("페이지 복귀 후 Scene " + (progress.sceneNumber || recovery!.sceneNumber) + " 저장 확인");
           } else {
             setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(progress.mediaId));
           }
@@ -145,6 +147,7 @@ export default function ContentPlanner({ products }: Props) {
         if (progress.status === "error") {
           stopped = true;
           setWanVideoError(progress.error || "Wan 2.2 generation failed while the page was away.");
+          setWanBatchStatus("중단 또는 실패 · " + (progress.error || "오류 원인 확인 필요"));
           localStorage.removeItem(wanRecoveryKey);
           setGeneratingWanVideos(false);
           setGeneratingWanTest(false);
@@ -303,6 +306,7 @@ export default function ContentPlanner({ products }: Props) {
     if (!product || !plan || !saved || generatingWanVideos || plan.scenes.length !== 5) return;
     setGeneratingWanVideos(true);
     setWanVideoError("");
+    setWanBatchStatus("생성 요청 중");
     setWanVideoProgress(sceneVideoIds.filter(Boolean).length);
     setWanVideoScene(sceneVideoIds.findIndex(id => !id) + 1 || 1);
     const generated: Array<string | null> = [...sceneVideoIds];
@@ -323,9 +327,14 @@ export default function ContentPlanner({ products }: Props) {
         localStorage.setItem(wanScenesKey(product.id), JSON.stringify(generated));
         setSceneVideoIds([...generated]);
         setWanVideoProgress(i + 1);
+        setWanBatchStatus("Scene " + (i + 1) + " 저장 완료 (" + (i + 1) + "/5)");
       }
+      setWanBatchStatus("전체 5개 장면 생성 및 저장 완료");
     } catch (error) {
-      setWanVideoError(error instanceof Error ? error.message : "Wan 2.2 video generation failed.");
+      const message = error instanceof Error ? error.message : "Wan 2.2 video generation failed.";
+      const count = generated.filter(Boolean).length;
+      setWanVideoError(message);
+      setWanBatchStatus(count ? "중단됨 · " + count + "/5개 저장 완료 · 나머지 장면은 이어서 생성 가능" : "실패 또는 중단 · 저장된 장면 없음");
     } finally {
       setGeneratingWanVideos(false);
       setWanVideoScene(0);
@@ -431,7 +440,7 @@ export default function ContentPlanner({ products }: Props) {
         <div><b>02 · Wan 2.2 local video generation</b><p>먼저 첫 번째 장면만 생성해 결과를 확인합니다. 테스트가 통과한 뒤 5개 장면 전체를 생성하세요.</p></div>
         <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
         <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) ? `Continue remaining Wan scenes (${sceneVideoIds.filter(Boolean).length}/5)` : "Generate 5 Wan 2.2 videos"}</button>
-        <div className="scene-generation-done" role="status">저장된 Wan 영상: {sceneVideoIds.filter(Boolean).length}/5 · Render MP4는 저장된 장면 영상을 우선 사용합니다.</div>
+        <div className="scene-generation-done" role="status">저장된 Wan 영상: {sceneVideoIds.filter(Boolean).length}/5 · {wanBatchStatus}</div>
         {generatingWanTest && <div className="planner-loading"><LoaderCircle size={16}/> 첫 번째 장면을 Wan 2.2로 생성 중입니다. 완료까지 몇 분 걸릴 수 있습니다.</div>}
         {(generatingWanTest || generatingWanVideos) && <div className="scene-generation-status" role="status" aria-live="polite">
           <div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan sampling {wanStepProgress.step}/{wanStepProgress.max}</b><span>{wanStepProgress.percent}%</span></div>
@@ -440,11 +449,12 @@ export default function ContentPlanner({ products }: Props) {
         </div>}
         {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
         {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 runs on local ComfyUI. You can leave this page; return to restore the active scene. If a batch is interrupted, generate again to continue missing scenes.</p></div>}
-        {!generatingWanVideos && wanVideoProgress === 5 && !wanVideoError && <div className="scene-generation-done" role="status">5개 Wan 2.2 영상 생성 완료</div>}
-        {wanVideoError && <div className="planner-error" role="alert">{wanVideoError}</div>}
+        {!generatingWanVideos && sceneVideoIds.filter(Boolean).length === 5 && <div className="scene-generation-done" role="status">5개 장면 파일 저장 확인 완료</div>}
+        {!generatingWanVideos && sceneVideoIds.some(Boolean) && sceneVideoIds.some(id => !id) && !wanVideoError && <div className="render-note" role="status">일부 장면만 저장되어 있습니다. 남은 장면 이어서 생성 버튼을 누르면 됩니다.</div>}
+        {wanVideoError && <div className="planner-error" role="alert"><b>{wanBatchStatus}</b><br/>{wanVideoError}</div>}
       </div>
       {!saved && <p className="render-note">Save the current plan before rendering.</p>}
-      {saved && !videoUrl && <p className="render-note">Creates a 30-second vertical draft. Wan 2.2 clips are used only when all five are generated; otherwise generated Draw Things scene images are used as the fallback. Voice audio is not included yet.</p>}
+      {saved && !videoUrl && <p className="render-note">30초 세로형 초안으로 렌더링합니다. 저장된 Wan 영상은 장면별로 사용하고, 없는 장면만 이미지로 대체합니다. 음성 오디오는 아직 포함되지 않습니다.</p>}
       {videoUrl && <><video className="render-video" src={videoUrl} controls playsInline/><div className="render-download"><a className="secondary" href={videoUrl} download={`${product.asin || "picksy"}-short-draft.mp4`}><Download size={15}/> Download MP4</a><span>1080 × 1920 · 30 sec · Silent draft</span></div></>}
     </section>
   </div>;
