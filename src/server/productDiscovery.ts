@@ -25,12 +25,48 @@ export async function discoverProducts(rawCategory: unknown, tavilyKey: string, 
   }
   const sourceProducts = [...found.values()].slice(0, 12);
   if (!sourceProducts.length) throw new Error("No Amazon product page with a verifiable ASIN was found. Try another category.");
-  const system = 'You are a cautious US Amazon affiliate product researcher. Return ONLY JSON with a products array. Each product: asin, name, notes, scores (demand,visual,intent,trust,economics,differentiation,repeatability all 1-5), reviewSummary, checks (listingVerified,factsSourced,assetRightsVerified,safetyChecked,affiliateEligible each pass|warning|block), evidence array. Return up to 5 unique products only using supplied ASINs. Never invent product facts, sales, price, ratings, commission, stock, reviews or personal testing. If evidence is thin use warning and low scores. Asset rights and affiliate eligibility must be warning unless explicitly proven. Safety must be warning unless authoritative evidence proves otherwise.';
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + openRouterKey, "Content-Type": "application/json", "HTTP-Referer": "https://picksy-studio.vercel.app", "X-Title": "PICKSY Studio" }, body: JSON.stringify({ model: "google/gemma-4-26b-a4b-it:free", temperature: 0.15, max_tokens: 3500, messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify({ category, products: sourceProducts }) }] }), signal: AbortSignal.timeout(60000) });
-  const raw = await response.text(); if (!response.ok) throw new Error("OpenRouter analysis failed (HTTP " + response.status + "): " + raw.slice(0, 300));
-  const payload = JSON.parse(raw) as { choices?: Array<{ message?: { content?: unknown } }> }; const message = payload.choices?.[0]?.message?.content; const text = typeof message === "string" ? message : "";
-  const start = text.indexOf("{"), end = text.lastIndexOf("}"); if (start < 0 || end <= start) throw new Error("AI returned invalid product analysis.");
-  const parsed = JSON.parse(text.slice(start, end + 1)) as { products?: Array<Record<string, unknown>> };
+  const system = 'You are a cautious US Amazon affiliate product researcher. Return ONLY JSON with a products array. Each product: asin, name, notes, scores (demand,visual,intent,trust,economics,differentiation,repeatability all 1-5), reviewSummary, checks (listingVerified,factsSourced,assetRightsVerified,safetyChecked,affiliateEligible each pass|warning|block), evidence array. Return up to 5 unique products, only using supplied ASINs. Never invent product facts, sales, price, ratings, commission, stock, reviews or personal testing. If evidence is thin use warning and low scores. Asset rights and affiliate eligibility must be warning unless explicitly proven. Safety must be warning unless authoritative evidence proves otherwise.';
+  const models = [
+    "openai/gpt-oss-20b:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free"
+  ];
+  const errors: string[] = [];
+  let parsed: { products?: Array<Record<string, unknown>> } | null = null;
+  for (const model of models) {
+    let response: Response;
+    try {
+      response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + openRouterKey, "Content-Type": "application/json", "HTTP-Referer": "https://picksy-studio.vercel.app", "X-Title": "PICKSY Studio" },
+        body: JSON.stringify({ model, temperature: 0.15, max_tokens: 3500, messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify({ category, products: sourceProducts }) }] }),
+        signal: AbortSignal.timeout(60000)
+      });
+    } catch (error) {
+      errors.push(model + ": " + (error instanceof Error ? error.message : "request failed"));
+      continue;
+    }
+    const raw = await response.text();
+    if (!response.ok) {
+      errors.push(model + ": HTTP " + response.status + " " + raw.slice(0, 180));
+      continue;
+    }
+    try {
+      const payload = JSON.parse(raw) as { choices?: Array<{ message?: { content?: unknown } }> };
+      const message = payload.choices?.[0]?.message?.content;
+      const output = typeof message === "string" ? message : "";
+      const first = output.indexOf("{"), last = output.lastIndexOf("}");
+      if (first < 0 || last <= first) throw new Error("invalid JSON output");
+      parsed = JSON.parse(output.slice(first, last + 1)) as { products?: Array<Record<string, unknown>> };
+      if (Array.isArray(parsed.products) && parsed.products.length) break;
+      parsed = null;
+      errors.push(model + ": returned no product candidates");
+    } catch (error) {
+      parsed = null;
+      errors.push(model + ": " + (error instanceof Error ? error.message : "invalid response"));
+    }
+  }
+  if (!parsed) throw new Error("All OpenRouter fallback models failed. " + errors.join(" | ").slice(0, 900));
   const candidates: ProductCandidate[] = [];
   for (const item of (parsed.products || []).slice(0, 5)) {
     const asin = clean(item.asin, 10).toUpperCase(), source = sourceProducts.find(p => p.asin === asin); if (!source) continue;
