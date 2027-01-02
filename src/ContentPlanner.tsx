@@ -56,7 +56,7 @@ function starterPlan(product: ProductCandidate): Plan {
   };
 }
 
-export default function ContentPlanner({ products }: Props) {
+export default function ContentPlanner({ products, onProductionStart, onProductionComplete }: Props) {
   const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted" && hardFilterIssues(p).length === 0).sort((a, b) => totalScore(b.scores) - totalScore(a.scores)), [products]);
   const [productId, setProductId] = useState(eligible[0]?.id ?? "");
   const product = eligible.find(p => p.id === productId) ?? eligible[0];
@@ -71,6 +71,7 @@ export default function ContentPlanner({ products }: Props) {
   const [saved, setSaved] = useState(false);
   const [generating, setGenerating] = useState(false);
   const generationAbortRef = useRef<AbortController | null>(null);
+  const autoStartedRef = useRef<string>("");
   const [generationError, setGenerationError] = useState("");
   const [generationProgress, setGenerationProgress] = useState({ stage: "대기 중", detail: "", status: "idle" as string });
   const [generationElapsed, setGenerationElapsed] = useState(0);
