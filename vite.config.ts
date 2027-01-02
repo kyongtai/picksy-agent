@@ -9,6 +9,16 @@ import { generateProductReferenceImage } from "./src/server/productReferenceGene
 import { ensureComfyUiStarted, getComfyUiStatus, stopManagedComfyUi } from "./src/server/comfyUiManager";
 import { youtubeApiPlugin } from "./src/server/youtubeApiPlugin";
 
+const contentPlanProgress = new Map();
+function setContentPlanProgress(id, stage, detail, status = "running") {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+  contentPlanProgress.set(id, { stage, detail, status, updatedAt: new Date().toISOString() });
+  while (contentPlanProgress.size > 40) {
+    const oldest = contentPlanProgress.keys().next().value;
+    if (oldest) contentPlanProgress.delete(oldest); else break;
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   for (const key of ["WAN_COMFYUI_URL", "WAN_COMFYUI_WORKFLOW", "PICKSY_COMFYUI_DIR", "WAN_PROMPT_NODE_ID", "WAN_PROMPT_INPUT", "WAN_SIZE_NODE_ID", "WAN_VIDEO_WIDTH_INPUT", "WAN_VIDEO_HEIGHT_INPUT", "WAN_VIDEO_LENGTH_INPUT"]) {
@@ -37,6 +47,16 @@ export default defineConfig(({ mode }) => {
             res.setHeader("Cache-Control", "no-store");
             res.end(JSON.stringify(status));
           });
+          server.middlewares.use("/api/generate-script-progress", (req, res) => {
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            if (req.method !== "GET") { res.statusCode = 405; res.end(JSON.stringify({ error: "Method not allowed." })); return; }
+            const id = new URL(req.url || "/", "http://localhost").searchParams.get("id") || "";
+            const progress = /^[0-9a-f-]{36}$/i.test(id) ? contentPlanProgress.get(id) : undefined;
+            res.statusCode = progress ? 200 : 404;
+            res.end(JSON.stringify(progress || { status: "unknown", stage: "상태 확인 중", detail: "서버 진행 정보를 기다리고 있습니다." }));
+          });
+
           server.middlewares.use("/api/generate-script", (req, res) => {
             if (req.method !== "POST") {
               res.statusCode = 405;
@@ -89,12 +109,18 @@ export default defineConfig(({ mode }) => {
                 return;
               }
 
+              const requestId = payload && typeof payload === "object" && "requestId" in payload ? String(payload.requestId || "") : "";
+              if (requestId) setContentPlanProgress(requestId, "요청 접수", "상품 정보를 받아 AI 기획을 시작합니다.");
               try {
-                const result = await generateContentPlan(payload, env.OPENROUTER_API_KEY || "");
+                const result = await generateContentPlan(payload, env.OPENROUTER_API_KEY || "", (stage, detail) => {
+                  if (requestId) setContentPlanProgress(requestId, stage, detail || "");
+                });
+                if (requestId) setContentPlanProgress(requestId, result.status >= 400 ? "기획 요청 실패" : "기획 생성 완료", result.status >= 400 ? String(result.body.error || "요청을 처리하지 못했습니다.") : "영어 대본과 5개 장면 스토리보드가 준비됐습니다.", result.status >= 400 ? "error" : "completed");
                 res.statusCode = result.status;
                 res.setHeader("Content-Type", "application/json");
                 res.end(JSON.stringify(result.body));
               } catch (error) {
+                if (requestId) setContentPlanProgress(requestId, "서버 처리 오류", error instanceof Error ? error.message : "Unknown server error.", "error");
                 console.error("[PICKSY] Storyboard generation handler failed:", error);
                 res.statusCode = 500;
                 res.setHeader("Content-Type", "application/json");
