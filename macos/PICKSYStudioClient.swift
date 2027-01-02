@@ -32,6 +32,10 @@ final class StudioController: ObservableObject {
     @Published var logText = "PICKSY Studio Client\n"
     private var pollTimer: Timer?
     private var youtubePollTimer: Timer?
+    private var logPollTimer: Timer?
+    private var serverLogOffset: UInt64 = 0
+    private var installerLogOffset: UInt64 = 0
+    private var logFilesInitialized = false
 
     let projectPath = NSHomeDirectory() + "/picksy-agent"
     let port = "5173"
@@ -40,6 +44,7 @@ final class StudioController: ObservableObject {
         refreshStatus()
         refreshComfyStatus()
         refreshYouTubeStatus()
+        startLogMonitoring()
         youtubePollTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshYouTubeStatus() }
         }
@@ -54,6 +59,51 @@ final class StudioController: ObservableObject {
     func append(_ text: String) {
         logText += text
         if logText.count > 18000 { logText = String(logText.suffix(14000)) }
+    }
+
+    private func startLogMonitoring() {
+        refreshFileLogs()
+        logPollTimer?.invalidate()
+        logPollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshFileLogs() }
+        }
+    }
+
+    private func refreshFileLogs() {
+        let files = [
+            (projectPath + "/logs/client-server.log", "【Vite / ComfyUI】", serverLogOffset),
+            (projectPath + "/logs/client-installer.log", "【Client 安装】", installerLogOffset)
+        ]
+        for (path, label, oldOffset) in files {
+            let url = URL(fileURLWithPath: path)
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+                  let size = attributes[.size] as? NSNumber else { continue }
+            let fileSize = size.uint64Value
+            var offset = oldOffset
+            if !logFilesInitialized {
+                offset = fileSize > 16000 ? fileSize - 16000 : 0
+            } else if fileSize < offset {
+                offset = 0
+            }
+            guard fileSize > offset, let handle = try? FileHandle(forReadingFrom: url) else {
+                if path.hasSuffix("client-server.log") { serverLogOffset = fileSize }
+                else { installerLogOffset = fileSize }
+                continue
+            }
+            do {
+                try handle.seek(toOffset: offset)
+                let data = handle.readDataToEndOfFile()
+                try handle.close()
+                if !data.isEmpty, let content = String(data: data, encoding: .utf8) {
+                    append("\n\(label)\n" + content)
+                }
+                if path.hasSuffix("client-server.log") { serverLogOffset = fileSize }
+                else { installerLogOffset = fileSize }
+            } catch {
+                append("\n로그 파일 읽기 오류: \(error.localizedDescription)\n")
+            }
+        }
+        logFilesInitialized = true
     }
 
     func refreshStatus() {
@@ -123,7 +173,7 @@ final class StudioController: ObservableObject {
     func runCommand(_ title: String, command: String) {
         guard !isBusy else { return }
         isBusy = true
-        append("\n▶ \(title)\n")
+        append("\n▶ \(title) · \(Date().formatted(date: .numeric, time: .standard))\n")
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/zsh")
         task.arguments = ["-lc", "cd \"\(projectPath)\" && " + command]
@@ -138,7 +188,8 @@ final class StudioController: ObservableObject {
         task.terminationHandler = { [weak self] process in
             pipe.fileHandleForReading.readabilityHandler = nil
             Task { @MainActor in
-                self?.append(process.terminationStatus == 0 ? "\n✓ 완료\n" : "\n✕ 실패 (코드 \(process.terminationStatus))\n")
+                self?.append(process.terminationStatus == 0 ? "\n✓ 완료 · \(Date().formatted(date: .numeric, time: .standard))\n" : "\n✕ 실패 (코드 \(process.terminationStatus)) · \(Date().formatted(date: .numeric, time: .standard))\n")
+                self?.refreshFileLogs()
                 self?.isBusy = false
                 self?.refreshStatus()
                 self?.refreshComfyStatus()
