@@ -64,7 +64,10 @@ export default function App() {
       const response = await fetch("/api/discover-products", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category: discoveryCategory })
+        body: JSON.stringify({
+          category: discoveryCategory,
+          excludeAsins: [...new Set(products.map(p => String(p.asin || "").trim().toUpperCase()).filter(asin => /^[A-Z0-9]{10}$/.test(asin)))]
+        })
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Product search failed.");
