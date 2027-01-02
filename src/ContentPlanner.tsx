@@ -128,6 +128,8 @@ export default function ContentPlanner({ products }: Props) {
     setGenerationWarning("");
     setRenderError("");
     setVideoUrl("");
+    setVeoVideoIds([]);
+    setVeoError("");
     setSceneImages([null, null, null, null, null]);
     try {
       const restored = JSON.parse(localStorage.getItem(wanScenesKey(product.id + ":" + activeVariation)) || "null") as Array<string | null> | null;
@@ -291,6 +293,8 @@ export default function ContentPlanner({ products }: Props) {
       setGenerationWarning("");
       setRenderError("");
       setVideoUrl("");
+      setVeoVideoIds([]);
+      setVeoError("");
       setSceneImages([null, null, null, null, null]);
       setSceneVideoIds([null, null, null, null, null]);
       localStorage.removeItem(wanScenesKey(product.id + ":" + activeVariation));
@@ -598,7 +602,7 @@ export default function ContentPlanner({ products }: Props) {
             setActiveVariation(variation);
             setPlan(nextPlan);
             setSaved(Boolean(variationPlans[key] || (variation === "A" && plans[product.id])));
-            setVideoUrl(""); setRenderError(""); setSceneImages([null, null, null, null, null]);
+            setVideoUrl(""); setVeoVideoIds([]); setVeoError(""); setRenderError(""); setSceneImages([null, null, null, null, null]);
             try {
               const ids = JSON.parse(localStorage.getItem(wanScenesKey(key)) || "null") as Array<string | null> | null;
               setSceneVideoIds(Array.isArray(ids) && ids.length === 5 ? ids : [null, null, null, null, null]);
