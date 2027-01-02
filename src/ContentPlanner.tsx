@@ -7,6 +7,20 @@ type Plan = { title: string; hook: string; script: string; scenes: Scene[]; upda
 type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
+type WanProgressState = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
+async function requestWanSceneVideo(payload: Record<string, unknown>, onProgress: (progress: WanProgressState) => void) {
+  const jobId = crypto.randomUUID();
+  let requestDone = false;
+  const request = fetch("/api/generate-scene-video", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, jobId }) }).finally(() => { requestDone = true; });
+  while (!requestDone) {
+    try {
+      const response = await fetch("/api/wan-progress/" + encodeURIComponent(jobId), { cache: "no-store" });
+      if (response.ok) onProgress(await response.json() as WanProgressState);
+    } catch { /* keep waiting */ }
+    if (!requestDone) await new Promise(resolve => window.setTimeout(resolve, 1000));
+  }
+  return request;
+}
 function starterPlan(product: ProductCandidate): Plan {
   const name = product.name.trim() || "[Product name]";
   const category = product.category.trim() || "everyday product";
@@ -52,6 +66,7 @@ export default function ContentPlanner({ products }: Props) {
   const [generatingWanVideos, setGeneratingWanVideos] = useState(false);
   const [wanVideoProgress, setWanVideoProgress] = useState(0);
   const [wanVideoScene, setWanVideoScene] = useState(0);
+  const [wanStepProgress, setWanStepProgress] = useState<WanProgressState>({ step: 0, max: 20, percent: 0, status: "idle" });
   const [wanVideoError, setWanVideoError] = useState("");
   const [wanTestVideoUrl, setWanTestVideoUrl] = useState("");
   const [generatingWanTest, setGeneratingWanTest] = useState(false);
@@ -230,11 +245,8 @@ export default function ContentPlanner({ products }: Props) {
       const generated: Array<string | null> = [null, null, null, null, null];
       for (let i = 0; i < 5; i++) {
         setWanVideoScene(i + 1);
-        const response = await fetch("/api/generate-scene-video", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] })
-        });
+        setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
+        const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: i + 1, scene: plan.scenes[i] }, setWanStepProgress);
         const responseText = await response.text();
         let data: { mediaId?: string; error?: string; detail?: string };
         try { data = JSON.parse(responseText) as typeof data; }
@@ -257,11 +269,8 @@ export default function ContentPlanner({ products }: Props) {
     setWanVideoError("");
     setWanTestVideoUrl("");
     try {
-      const response = await fetch("/api/generate-scene-video", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] })
-      });
+      setWanStepProgress({ step: 0, max: 20, percent: 0, status: "queued" });
+      const response = await requestWanSceneVideo({ productName: product.name, category: product.category, sceneNumber: 1, scene: plan.scenes[0] }, setWanStepProgress);
       const responseText = await response.text();
       let data: { mediaId?: string; extension?: string; error?: string; detail?: string };
       try { data = JSON.parse(responseText) as typeof data; }
@@ -354,6 +363,11 @@ export default function ContentPlanner({ products }: Props) {
         <button className="secondary" type="button" onClick={generateWanTestVideo} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanTest ? "Generating test clip…" : "Wan 2.2 테스트 영상 1개 생성"}</button>
         <button className="primary" type="button" onClick={generateWanVideos} disabled={!saved || generatingWanTest || generatingWanVideos || generatingImages || rendering}><Clapperboard size={14}/>{generatingWanVideos ? `Generating ${wanVideoProgress}/5…` : "Generate 5 Wan 2.2 videos"}</button>
         {generatingWanTest && <div className="planner-loading"><LoaderCircle size={16}/> 첫 번째 장면을 Wan 2.2로 생성 중입니다. 완료까지 몇 분 걸릴 수 있습니다.</div>}
+        {(generatingWanTest || generatingWanVideos) && <div className="scene-generation-status" role="status" aria-live="polite">
+          <div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan sampling {wanStepProgress.step}/{wanStepProgress.max}</b><span>{wanStepProgress.percent}%</span></div>
+          <div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanStepProgress.percent}%` }}/></div>
+          <p>{wanStepProgress.status === "sampling" ? "ComfyUI 샘플링 진행 중" : wanStepProgress.status === "downloading" ? "생성된 영상 저장 중" : wanStepProgress.status === "saving" ? "영상 파일 구성 중" : "ComfyUI 작업 대기 중"}</p>
+        </div>}
         {wanTestVideoUrl && <div className="scene-image-preview"><b>Wan 2.2 테스트 결과 · Scene 1</b><video className="render-video" src={wanTestVideoUrl} controls playsInline/></div>}
         {generatingWanVideos && <div className="scene-generation-status" role="status" aria-live="polite"><div className="scene-generation-status-line"><LoaderCircle size={15}/><b>Wan scene {wanVideoScene} of 5</b><span>{wanVideoProgress} / 5 completed</span></div><div className="scene-generation-track"><div className="scene-generation-fill" style={{ width: `${wanVideoProgress * 20}%` }}/></div><p>Wan 2.2 is rendering locally. A scene can take several minutes. Keep this page open.</p></div>}
         {!generatingWanVideos && wanVideoProgress === 5 && !wanVideoError && <div className="scene-generation-done" role="status">5개 Wan 2.2 영상 생성 완료</div>}
