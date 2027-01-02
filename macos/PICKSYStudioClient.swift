@@ -13,6 +13,10 @@ final class StudioController: ObservableObject {
     @Published var isRunning = false
     @Published var isBusy = false
     @Published var status = "서버 상태 확인 중"
+    @Published var comfyStatus = "확인 중"
+    @Published var comfyUrl = "http://127.0.0.1:8188"
+    @Published var comfyManagedByPicksy = false
+    @Published var comfyMessage = "ComfyUI 상태를 확인하고 있습니다."
     @Published var logText = "PICKSY Studio Client\n"
     private var pollTimer: Timer?
 
@@ -21,8 +25,12 @@ final class StudioController: ObservableObject {
 
     init() {
         refreshStatus()
+        refreshComfyStatus()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in\n                self?.refreshStatus()\n                self?.refreshComfyStatus()\n            }
+            Task { @MainActor in
+                self?.refreshStatus()
+                self?.refreshComfyStatus()
+            }
         }
     }
 
@@ -50,6 +58,28 @@ final class StudioController: ObservableObject {
         }
     }
 
+    func refreshComfyStatus() {
+        guard let url = URL(string: "http://127.0.0.1:5173/api/comfyui/status") else { return }
+        URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
+            Task { @MainActor in
+                guard let self else { return }
+                guard error == nil, let data,
+                      let response = response as? HTTPURLResponse,
+                      (200...299).contains(response.statusCode),
+                      let result = try? JSONDecoder().decode(ComfyUiClientStatus.self, from: data) else {
+                    self.comfyStatus = "연결 안 됨"
+                    self.comfyManagedByPicksy = false
+                    self.comfyMessage = "PICKSY 서버가 실행 중인지 확인하세요."
+                    return
+                }
+                self.comfyStatus = result.status
+                self.comfyUrl = result.url
+                self.comfyManagedByPicksy = result.managedByPicksy
+                self.comfyMessage = result.message
+            }
+        }.resume()
+    }
+
     func runCommand(_ title: String, command: String) {
         guard !isBusy else { return }
         isBusy = true
@@ -71,6 +101,7 @@ final class StudioController: ObservableObject {
                 self?.append(process.terminationStatus == 0 ? "\n✓ 완료\n" : "\n✕ 실패 (코드 \(process.terminationStatus))\n")
                 self?.isBusy = false
                 self?.refreshStatus()
+                self?.refreshComfyStatus()
             }
         }
         do {
@@ -84,7 +115,6 @@ final class StudioController: ObservableObject {
     func updateAndStart() {
         let command = """
         echo '[0/7] Node.js 및 npm 실행 경로 확인'
-        # GUI 앱은 터미널과 PATH가 달라 Homebrew/nvm/Volta/fnm의 npm을 찾지 못할 수 있음
         PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.local/share/mise/shims:$PATH"
         for candidate in "$HOME"/.nvm/versions/node/*/bin "$HOME"/.fnm/node-versions/*/installation/bin; do
           if [ -x "$candidate/npm" ]; then PATH="$candidate:$PATH"; fi
@@ -154,7 +184,7 @@ struct PICKSYStudioClientApp: App {
     var body: some Scene {
         WindowGroup {
             ClientView()
-                .frame(minWidth: 620, minHeight: 610)
+                .frame(minWidth: 620, minHeight: 650)
         }
         .windowResizability(.contentSize)
     }
@@ -163,8 +193,18 @@ struct PICKSYStudioClientApp: App {
 struct ClientView: View {
     @StateObject private var controller = StudioController()
 
+    private var comfyLabel: String {
+        switch controller.comfyStatus {
+        case "ready": return "실행 중"
+        case "starting", "checking": return "시작 중"
+        case "stopped": return "중지됨"
+        case "error": return "오류"
+        default: return controller.comfyStatus
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("PICKSY").font(.system(size: 25, weight: .bold, design: .rounded))
@@ -217,12 +257,38 @@ struct ClientView: View {
             }
             .font(.callout)
 
+            GroupBox("ComfyUI 서버") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label(comfyLabel, systemImage: controller.comfyStatus == "ready" ? "checkmark.circle.fill" : "server.rack")
+                            .foregroundStyle(controller.comfyStatus == "ready" ? .green : .secondary)
+                        Spacer()
+                        Button("상태 새로고침") { controller.refreshComfyStatus() }
+                            .buttonStyle(.bordered)
+                    }
+                    HStack {
+                        Text("주소")
+                        Spacer()
+                        Text(controller.comfyUrl).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                    HStack {
+                        Text("실행 관리")
+                        Spacer()
+                        Text(controller.comfyManagedByPicksy ? "PICKSY가 실행 관리 중" : "외부 실행 또는 미관리")
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(controller.comfyMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.callout)
+            }
+
             HStack {
                 Text("작업 로그").font(.headline)
                 Spacer()
-                Button {
-                    controller.copyLogs()
-                } label: {
+                Button { controller.copyLogs() } label: {
                     Label("로그 복사", systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.link)
@@ -236,6 +302,7 @@ struct ClientView: View {
                     .textSelection(.enabled)
                     .padding(12)
             }
+            .frame(minHeight: 170)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).stroke(.quaternary))
 
@@ -248,7 +315,10 @@ struct ClientView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("상태 새로고침") { controller.refreshStatus() }.buttonStyle(.link)
+                Button("상태 새로고침") {
+                    controller.refreshStatus()
+                    controller.refreshComfyStatus()
+                }.buttonStyle(.link)
             }
             .font(.caption)
         }
