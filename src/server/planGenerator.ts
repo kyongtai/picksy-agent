@@ -86,7 +86,7 @@ function parsePlan(content: string): GeneratedPlan | null {
   }
 }
 
-export async function generateContentPlan(raw: unknown, apiKey: string, onProgress?: (stage: string, detail?: string) => void) {
+export async function generateContentPlan(raw: unknown, apiKey: string, onProgress?: (stage: string, detail?: string) => void, signal?: AbortSignal) {
   onProgress?.("상품 정보 확인", "상품명·카테고리·ASIN과 검증 항목을 확인합니다.");
   if (!apiKey) return { status: 503, body: { error: "OpenRouter API key is not configured. Add OPENROUTER_API_KEY to the local environment or Vercel project settings." } };
   if (!raw || typeof raw !== "object") return { status: 400, body: { error: "Invalid request." } };
@@ -157,7 +157,9 @@ CRITICAL FACT AND COMPARISON RULES:
   };
 
   const attemptErrors: string[] = [];
+  const throwIfAborted = () => { if (signal?.aborted) throw new DOMException("Content planning cancelled.", "AbortError"); };
   for (let modelIndex = 0; modelIndex < FREE_MODEL_FALLBACKS.length; modelIndex++) {
+      throwIfAborted();
       const model = FREE_MODEL_FALLBACKS[modelIndex];
       onProgress?.("AI 모델 연결", `${modelIndex + 1}/${FREE_MODEL_FALLBACKS.length} · ${model} 응답을 기다립니다.`);
       let response: Response | null = null;
@@ -181,7 +183,7 @@ CRITICAL FACT AND COMPARISON RULES:
               ]
             }),
             // Free providers can take longer to start and stream their response.
-            signal: AbortSignal.timeout(30000)
+            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000)
           });
           if (response.status !== 429 || attempt === 1) break;
           onProgress?.("요청 재시도", `${model} 사용량 제한(429) · 잠시 대기 후 한 번 더 요청합니다.`);
@@ -190,23 +192,27 @@ CRITICAL FACT AND COMPARISON RULES:
           attemptErrors.push(`${model}: HTTP 429 — retrying once after ${Math.round(waitMs / 1000)}s`);
           await new Promise(resolve => setTimeout(resolve, waitMs));
         } catch (error) {
+          if (signal?.aborted) throw new DOMException("Content planning cancelled.", "AbortError");
           const message = error instanceof Error ? error.message : "network request failed";
           attemptErrors.push(`${model}: request failed — ${message.slice(0, 180)}`);
           response = null;
           break;
         }
       }
+      throwIfAborted();
       if (!response) continue;
 
       let rawResponse: string;
       try {
         rawResponse = await response.text();
+        throwIfAborted();
       } catch (error) {
         const message = error instanceof Error ? error.message : "response body read failed";
         attemptErrors.push(`${model}: response read failed — ${message.slice(0, 180)}`);
         continue;
       }
 
+      throwIfAborted();
       if (!response.ok) {
         onProgress?.("대체 모델 검토", `${model} 응답 오류 · 다음 무료 모델을 시도합니다.`);
         let providerMessage = rawResponse.slice(0, 500);
@@ -255,6 +261,7 @@ CRITICAL FACT AND COMPARISON RULES:
       }
 
       onProgress?.("대본 및 5개 장면 검증", `${actualModel} 응답을 읽고 형식과 장면 구성을 확인합니다.`);
+      throwIfAborted();
       const plan = parsePlan(content);
       if (!plan) {
         attemptErrors.push(`${actualModel}: response was not a complete five-scene storyboard`);
@@ -265,6 +272,7 @@ CRITICAL FACT AND COMPARISON RULES:
       return { status: 200, body: { plan, model: actualModel, variation: variation || "A" } };
   }
 
+  throwIfAborted();
   onProgress?.("안전 기본안 구성", "AI 모델 응답을 받지 못해 제품 주장을 만들어내지 않는 기본안을 구성합니다.");
   // Last-resort deterministic plan: keep production unblocked without inventing product claims.
   const category = product.category || "everyday product";
