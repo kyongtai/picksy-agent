@@ -20,19 +20,16 @@ export default defineConfig(({ mode }) => {
         configureServer(server) {
           void ensureComfyUiStarted().then(status => console.info("[PICKSY] ComfyUI startup:", status.status, status.message));
           server.httpServer?.once("close", stopManagedComfyUi);
-          server.middlewares.use("/api/comfyui/status", async (req, res) => {
+          process.once("exit", stopManagedComfyUi);
+          server.middlewares.use("/api/comfyui/status", (req, res) => {
             if (req.method !== "GET") { res.statusCode = 405; res.end("Method not allowed."); return; }
-            try {
-              const status = await ensureComfyUiStarted();
-              res.statusCode = status.status === "ready" ? 200 : status.status === "starting" ? 202 : 503;
-              res.setHeader("Content-Type", "application/json");
-              res.setHeader("Cache-Control", "no-store");
-              res.end(JSON.stringify(status));
-            } catch (error) {
-              res.statusCode = 503;
-              res.setHeader("Content-Type", "application/json");
-              res.end(JSON.stringify({ ...getComfyUiStatus(), message: error instanceof Error ? error.message : "ComfyUI status check failed." }));
-            }
+            let status = getComfyUiStatus();
+            if (status.status === "error" || status.status === "stopped") void ensureComfyUiStarted();
+            status = getComfyUiStatus();
+            res.statusCode = status.status === "ready" ? 200 : status.status === "starting" ? 202 : 503;
+            res.setHeader("Content-Type", "application/json");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(JSON.stringify(status));
           });
           server.middlewares.use("/api/generate-script", (req, res) => {
             if (req.method !== "POST") {
