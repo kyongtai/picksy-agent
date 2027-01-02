@@ -4,7 +4,7 @@ const categories = ["Kitchen", "Cleaning", "Storage", "Bathroom", "Small Space",
 const clean = (v: unknown, n = 500) => typeof v === "string" ? v.trim().slice(0, n) : "";
 const score = (v: unknown) => Math.max(1, Math.min(5, Math.round(Number(v) || 1)));
 function asinFrom(url: string) {
-  try { const u = new URL(url); if (!/(^|\\.)amazon\\.com$/i.test(u.hostname)) return ""; const m = u.pathname.match(/\\/(?:dp|gp\\/product|product)\\/([A-Z0-9]{10})(?:[/?]|$)/i); return m ? m[1].toUpperCase() : ""; } catch { return ""; }
+  try { const u = new URL(url); if (!/(^|\.)amazon\.com$/i.test(u.hostname)) return ""; const m = u.pathname.match(/\/(?:dp|gp\/product|product)\/([A-Z0-9]{10})(?:[/?]|$)/i); return m ? m[1].toUpperCase() : ""; } catch { return ""; }
 }
 async function search(key: string, query: string): Promise<SearchResult[]> {
   const r = await fetch("https://api.tavily.com/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ api_key: key, query, search_depth: "advanced", max_results: 10 }), signal: AbortSignal.timeout(30000) });
