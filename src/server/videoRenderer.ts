@@ -114,10 +114,9 @@ export async function renderShortVideo(input: unknown): Promise<Buffer> {
         videoPaths.push(null);
       }
     }
-    // Use Wan clips as a complete five-scene set; otherwise fall back consistently to Draw Things images.
-    if (videoPaths.some(path => !path)) {
-      videoPaths.fill(null);
-    }
+    // Use every available Wan clip in its matching scene. Missing clips fall back to that scene's image.
+    const availableWanClips = videoPaths.filter(Boolean).length;
+    console.info("[PICKSY] Rendering with Wan clips:", availableWanClips, "/ 5");
 
     for (let i = 0; i < 5; i++) {
       const backgroundInputIndex = inputs.filter(value => value === "-i").length;
