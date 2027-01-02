@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 
 type SceneVideoRequest = {
+  jobId?: string;
   sceneNumber?: number;
   scene?: { visual?: string; narration?: string; onScreen?: string };
   productName?: string;
@@ -11,6 +12,17 @@ type SceneVideoRequest = {
 };
 
 let activeGeneration = false;
+let activeProgressSocket: WebSocket | null = null;
+export type WanProgress = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
+const wanProgress = new Map<string, WanProgress>();
+export function getWanProgress(jobId: string): WanProgress | null {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) return null;
+  return wanProgress.get(jobId) || null;
+}
+function updateWanProgress(jobId: string, patch: Partial<WanProgress>) {
+  const current = wanProgress.get(jobId) || { step: 0, max: 20, percent: 0, status: "queued" };
+  wanProgress.set(jobId, { ...current, ...patch });
+}
 
 function setNodeInput(workflow: Record<string, any>, nodeId: string, inputName: string, value: unknown) {
   const node = workflow[nodeId];
@@ -57,6 +69,8 @@ export async function generateWanSceneVideo(raw: unknown) {
     const onScreen = typeof data?.scene?.onScreen === "string" ? data.scene.onScreen.trim().slice(0, 120) : "";
     if (!visual) throw new Error("Scene visual direction is required.");
 
+    const jobId = typeof data.jobId === "string" && /^[0-9a-f-]{36}$/i.test(data.jobId) ? data.jobId : randomUUID();
+    updateWanProgress(jobId, { status: "connecting" });
     const baseUrl = (process.env.WAN_COMFYUI_URL || "http://127.0.0.1:8188").replace(/\/$/, "");
     const workflowSetting = process.env.WAN_COMFYUI_WORKFLOW?.trim() || "~/WanStudio/ComfyUI/wan22_api_workflow.json";
     const workflowPath = resolve(workflowSetting.startsWith("~/") ? join(homedir(), workflowSetting.slice(2)) : workflowSetting);
@@ -80,15 +94,42 @@ export async function generateWanSceneVideo(raw: unknown) {
       setNodeInput(workflow, sizeNodeId, process.env.WAN_VIDEO_LENGTH_INPUT || "length", 49);
     }
 
+    const clientId = randomUUID();
+    try {
+      const wsUrl = baseUrl.replace(/^http:/, "ws:").replace(/^https:/, "wss:") + "/ws?clientId=" + encodeURIComponent(clientId);
+      activeProgressSocket = new WebSocket(wsUrl);
+      activeProgressSocket.addEventListener("message", event => {
+        try {
+          const message = JSON.parse(String(event.data)) as { type?: string; data?: { value?: number; max?: number; node?: string } };
+          if (message.type === "progress" && message.data) {
+            const step = Number(message.data.value ?? 0);
+            const max = Number(message.data.max ?? 20);
+            updateWanProgress(jobId, { step, max, percent: max > 0 ? Math.round(step / max * 100) : 0, status: "sampling", node: message.data.node });
+          } else if (message.type === "executing" && message.data?.node === null) {
+            updateWanProgress(jobId, { status: "saving" });
+          }
+        } catch { /* ignore non-JSON websocket messages */ }
+      });
+      await new Promise<void>((resolveOpen, rejectOpen) => {
+        const timeout = setTimeout(() => rejectOpen(new Error("ComfyUI progress connection timed out.")), 8000);
+        activeProgressSocket!.addEventListener("open", () => { clearTimeout(timeout); resolveOpen(); }, { once: true });
+        activeProgressSocket!.addEventListener("error", () => { clearTimeout(timeout); rejectOpen(new Error("ComfyUI progress connection failed.")); }, { once: true });
+      });
+    } catch (error) {
+      console.warn("[PICKSY] Wan live progress websocket unavailable:", error);
+      activeProgressSocket?.close();
+      activeProgressSocket = null;
+    }
     const queued = await fetch(baseUrl + "/prompt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: workflow })
+      body: JSON.stringify({ prompt: workflow, client_id: clientId })
     });
     const queuedText = await queued.text();
     if (!queued.ok) throw new Error("ComfyUI rejected the Wan workflow (HTTP " + queued.status + "): " + queuedText.slice(0, 500));
     const queuedData = JSON.parse(queuedText) as { prompt_id?: string; error?: string };
     if (!queuedData.prompt_id) throw new Error("ComfyUI did not return a prompt ID.");
+    updateWanProgress(jobId, { status: "queued" });
 
     const deadline = Date.now() + 90 * 60 * 1000;
     let output: { filename: string; subfolder: string; type: string } | null = null;
@@ -105,6 +146,7 @@ export async function generateWanSceneVideo(raw: unknown) {
       if (output) break;
     }
     if (!output) throw new Error("Wan 2.2 generation timed out after 90 minutes or produced no MP4/WebM output.");
+    updateWanProgress(jobId, { step: 20, max: 20, percent: 100, status: "downloading" });
 
     const fileUrl = new URL(baseUrl + "/api/view");
     fileUrl.searchParams.set("filename", output.filename);
@@ -120,8 +162,15 @@ export async function generateWanSceneVideo(raw: unknown) {
     const mediaId = randomUUID();
     const extension = /\.webm$/i.test(output.filename) ? "webm" : "mp4";
     await writeFile(join(mediaDir, mediaId + "." + extension), bytes);
+    updateWanProgress(jobId, { step: 20, max: 20, percent: 100, status: "completed" });
     return { mediaId, extension, sceneNumber: data.sceneNumber ?? 0 };
+  } catch (error) {
+    const jobId = (raw as SceneVideoRequest)?.jobId;
+    if (typeof jobId === "string") updateWanProgress(jobId, { status: "error", error: error instanceof Error ? error.message : "Wan generation failed." });
+    throw error;
   } finally {
+    activeProgressSocket?.close();
+    activeProgressSocket = null;
     activeGeneration = false;
   }
 }
