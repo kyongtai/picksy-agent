@@ -282,7 +282,7 @@ export async function discoverProducts(
   }
 
   const system = 'You are a cautious US Amazon affiliate product researcher. Return ONLY JSON with a products array. Each product: asin, name, notes, scores (demand,visual,intent,trust,economics,differentiation,repeatability all 1-5), reviewSummary, checks (listingVerified,factsSourced,assetRightsVerified,safetyChecked,affiliateEligible each pass|warning|block), evidence array. Return up to 5 unique products, only using supplied ASINs. Never invent product facts, sales, price, ratings, commission, stock, reviews or personal testing. If evidence is thin use warning and low scores. Asset rights and affiliate eligibility must be warning unless explicitly proven. Safety must be warning unless authoritative evidence proves otherwise.';
-  let parsed: { products?: Array<Record<string, unknown>> };
+  let parsed: { products?: Array<Record<string, unknown>>; _analysisModel?: string };
   let analysisProvider = "Google Agent Platform";
   let analysisModel = "gemini-3.8-flash";
   try {
