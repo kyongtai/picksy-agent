@@ -116,6 +116,7 @@ final class StudioController: ObservableObject {
         let command = """
         echo '[0/7] Node.js 및 npm 실행 경로 확인'
         PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.local/share/mise/shims:$PATH"
+        setopt nonomatch
         for candidate in "$HOME"/.nvm/versions/node/*/bin "$HOME"/.fnm/node-versions/*/installation/bin; do
           if [ -x "$candidate/npm" ]; then PATH="$candidate:$PATH"; fi
         done
