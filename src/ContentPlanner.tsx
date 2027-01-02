@@ -64,6 +64,8 @@ export default function ContentPlanner({ products }: Props) {
   const [saved, setSaved] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
+  const [generationProgress, setGenerationProgress] = useState({ stage: "대기 중", detail: "", status: "idle" as string });
+  const [generationElapsed, setGenerationElapsed] = useState(0);
   const [generatedModel, setGeneratedModel] = useState("");
   const [generationWarning, setGenerationWarning] = useState("");
   const [rendering, setRendering] = useState(false);
@@ -287,6 +289,19 @@ export default function ContentPlanner({ products }: Props) {
     if (!product || generating) return;
     setGenerating(true);
     setGenerationError("");
+    setGenerationProgress({ stage: "요청 준비", detail: "상품 정보와 검증 내용을 AI에 전달합니다.", status: "running" });
+    setGenerationElapsed(0);
+    const requestId = crypto.randomUUID();
+    const progressTimer = window.setInterval(async () => {
+      try {
+        const progressResponse = await fetch("/api/generate-script-progress?id=" + encodeURIComponent(requestId), { cache: "no-store" });
+        if (progressResponse.ok) {
+          const progress = await progressResponse.json() as { stage?: string; detail?: string; status?: string };
+          setGenerationProgress({ stage: progress.stage || "AI 처리 중", detail: progress.detail || "", status: progress.status || "running" });
+        }
+      } catch { /* keep the generation request alive; next poll will retry */ }
+    }, 800);
+    const elapsedTimer = window.setInterval(() => setGenerationElapsed(value => value + 1), 1000);
     setGeneratedModel("");
     setGenerationWarning("");
     setVideoUrl("");
@@ -303,6 +318,7 @@ export default function ContentPlanner({ products }: Props) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestId,
           name: product.name, category: product.category, asin: product.asin, url: product.url,
           notes: product.notes, verification: product.verification
         })
@@ -327,7 +343,10 @@ export default function ContentPlanner({ products }: Props) {
     } catch (error) {
       setGenerationError(error instanceof Error ? error.message : "AI generation failed. Please try again.");
     } finally {
+      window.clearInterval(progressTimer);
+      window.clearInterval(elapsedTimer);
       setGenerating(false);
+      setGenerationProgress(current => current.status === "error" ? current : { stage: "완료", detail: "AI 기획 요청 처리가 끝났습니다.", status: "completed" });
     }
   };
   const generateSceneImages = async () => {
@@ -482,7 +501,7 @@ export default function ContentPlanner({ products }: Props) {
     {generationError && <div className="planner-error" role="alert"><b>AI generation failed.</b> {generationError}</div>}
     {generatedModel && <div className="planner-generated"><Sparkles size={14}/> Generated with {generatedModel}. Review every product claim before use.</div>}
     {generationWarning && <div className="planner-error" role="status">{generationWarning}</div>}
-    {generating && <div className="planner-loading"><LoaderCircle size={16}/> Creating your English script and five-scene storyboard…</div>}
+    {generating && <div className="planner-loading" role="status" aria-live="polite"><LoaderCircle size={16}/><div><strong>{generationProgress.stage}</strong><div>{generationProgress.detail || "AI 모델에 연결하고 응답을 기다리는 중입니다."}</div><small>경과 시간 {Math.floor(generationElapsed / 60)}분 {generationElapsed % 60}초 · 영상 생성과 별개인 콘텐츠 기획 작업</small></div></div>}
     {renderError && <div className="planner-error" role="alert"><b>MP4 rendering failed.</b> {renderError}</div>}
     {rendering && <div className="planner-loading"><LoaderCircle size={16}/> Rendering five scenes into a 1080 × 1920 MP4…</div>}
     <div className="planner-grid">
