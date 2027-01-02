@@ -261,6 +261,8 @@ export default function ContentPlanner({ products }: Props) {
     setPlan(current => current ? { ...current, ...patch } : current);
     setSaved(false);
     setVideoUrl("");
+    setVeoVideoIds([]);
+    setVeoError("");
     setRenderError("");
     setSceneImages([null, null, null, null, null]);
     setSceneVideoIds([null, null, null, null, null]);
