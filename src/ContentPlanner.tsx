@@ -331,10 +331,11 @@ export default function ContentPlanner({ products }: Props) {
       setActiveVariation("A");
       setPlan(firstGenerated);
       setSaved(true);
-      localStorage.setItem(variationStorageKey, JSON.stringify({
-        ...variationPlans,
-        [product.id + ":A"]: firstGenerated
-      }));
+      let storedVariations: Record<string, Plan> = {};
+      try { storedVariations = JSON.parse(localStorage.getItem(variationStorageKey) || "{}") as Record<string, Plan>; } catch { storedVariations = {}; }
+      const allGeneratedVariations = { ...storedVariations, [product.id + ":A"]: firstGenerated };
+      setVariationPlans(allGeneratedVariations);
+      localStorage.setItem(variationStorageKey, JSON.stringify(allGeneratedVariations));
       setVideoUrl("");
       setRenderError("");
       setVeoError("");
