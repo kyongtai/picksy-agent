@@ -81,7 +81,11 @@ async function generateClip(prompt: string, token: string, project: string, inde
   let encodedVideo = "";
   while (Date.now() < deadline) {
     await new Promise(resolveDelay => setTimeout(resolveDelay, 5000));
-    const poll = await fetch("https://" + location + "-aiplatform.googleapis.com/v1/" + operation.name, { headers: { Authorization: "Bearer " + token } });
+    const poll = await fetch(base + ":fetchPredictOperation", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({ operationName: operation.name })
+    });
     const pollText = await poll.text();
     if (!poll.ok) throw new Error(`Veo clip ${index} status check failed (HTTP ${poll.status}): ${pollText.slice(0, 500)}`);
     const result = JSON.parse(pollText) as {
