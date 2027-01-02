@@ -32,7 +32,15 @@ function persistWanJobs() {
 }
 export function getWanProgress(jobId: string): WanProgress | null {
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) return null;
-  return wanProgress.get(jobId) || null;
+  const progress = wanProgress.get(jobId) || null;
+  if (!progress) return null;
+  const activeStatuses = ["connecting", "queued", "sampling", "downloading", "saving"];
+  const lastUpdate = progress.updatedAt ? Date.parse(progress.updatedAt) : 0;
+  if (activeStatuses.includes(progress.status) && lastUpdate > 0 && Date.now() - lastUpdate > 120_000) {
+    updateWanProgress(jobId, { status: "interrupted", error: "No progress heartbeat for 2 minutes. The local generation process may have stopped." });
+    return wanProgress.get(jobId) || null;
+  }
+  return progress;
 }
 function updateWanProgress(jobId: string, patch: Partial<WanProgress>) {
   const current = wanProgress.get(jobId) || { step: 0, max: 20, percent: 0, status: "queued" };
@@ -151,6 +159,7 @@ export async function generateWanSceneVideo(raw: unknown) {
     let output: { filename: string; subfolder: string; type: string } | null = null;
     while (Date.now() < deadline) {
       await new Promise(resolveDelay => setTimeout(resolveDelay, 5000));
+      updateWanProgress(jobId, {});
       const historyResponse = await fetch(baseUrl + "/api/history/" + encodeURIComponent(queuedData.prompt_id));
       if (!historyResponse.ok) continue;
       const history = await historyResponse.json() as Record<string, any>;
