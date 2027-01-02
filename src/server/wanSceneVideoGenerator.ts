@@ -153,7 +153,7 @@ export async function generateWanSceneVideo(raw: unknown) {
     if (!queued.ok) throw new Error("ComfyUI rejected the Wan workflow (HTTP " + queued.status + "): " + queuedText.slice(0, 500));
     const queuedData = JSON.parse(queuedText) as { prompt_id?: string; error?: string };
     if (!queuedData.prompt_id) throw new Error("ComfyUI did not return a prompt ID.");
-    updateWanProgress(jobId, { status: "queued" });
+    updateWanProgress(jobId, { status: "running" });
 
     const deadline = Date.now() + 90 * 60 * 1000;
     let output: { filename: string; subfolder: string; type: string } | null = null;
