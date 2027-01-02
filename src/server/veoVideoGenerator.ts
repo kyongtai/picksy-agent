@@ -57,7 +57,7 @@ async function generateClip(prompt: string, token: string, project: string, buck
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({
       instances: [{ prompt }],
-      parameters: { aspectRatio: "9:16", durationSeconds: 4, sampleCount: 1, generateAudio: true, resolution: "720p", storageUri }
+      parameters: { aspectRatio: "9:16", durationSeconds: 4, sampleCount: 1, resolution: "720p", storageUri }
     })
   });
   const startText = await start.text();
