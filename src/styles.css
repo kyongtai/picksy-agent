@@ -22,3 +22,12 @@
 
 
 .youtube-publish-panel{display:grid;gap:13px;margin-top:18px}.youtube-setup-fields{display:grid;gap:12px;padding:15px;border:1px solid #34363c;border-radius:8px;background:#202126}.youtube-setup-fields p{margin:0;color:#aeb4bf;font-size:11px;line-height:1.65}.youtube-setup-fields code{display:block;padding:10px;border-radius:6px;background:#12151a;color:#d9f36a;font-size:11px;overflow-wrap:anywhere}.youtube-setup-fields label{display:grid;gap:6px;color:#c9cbd1;font-size:11px}.youtube-setup-fields input,.youtube-setup-fields textarea{width:100%;min-width:0;padding:10px 11px;border:1px solid #3b3e46;border-radius:7px;background:#15171c;color:#f3f4f6;font:inherit;font-size:12px;box-sizing:border-box}.youtube-publish-panel .secondary,.youtube-publish-panel .primary{width:max-content;max-width:100%}.youtube-publish-panel a.secondary{display:inline-flex;align-items:center;gap:8px;text-decoration:none}.youtube-publish-panel small{display:block;margin-top:6px;color:#aeb4bf;font-size:10px}
+
+.variation-strip{display:flex;gap:8px;margin:0 0 14px;padding:8px;background:#191a1e;border:1px solid #2b2c31;border-radius:9px}
+.variation-tab{display:flex;align-items:center;gap:9px;min-width:0;flex:1;padding:9px 12px;border:1px solid transparent;border-radius:7px;background:transparent;color:#aeb0b7;text-align:left}
+.variation-tab>b{display:grid;place-items:center;flex:none;width:25px;height:25px;border-radius:6px;background:#303137;color:#d9f36a;font:700 11px Manrope}
+.variation-tab>span{font-size:11px;font-weight:700;white-space:nowrap}
+.variation-tab>small{margin-left:auto;color:#777981;font-size:9px;white-space:nowrap}
+.variation-tab.active{background:#252820;border-color:#596044;color:#f0f0f1}
+.variation-tab.active>b{background:#d9f36a;color:#1c2112}
+@media(max-width:620px){.variation-strip{gap:4px;padding:5px}.variation-tab{padding:8px 6px;gap:5px;flex-direction:column;align-items:flex-start}.variation-tab>small{margin-left:0}}
