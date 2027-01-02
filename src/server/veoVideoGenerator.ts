@@ -1,5 +1,5 @@
 import { createSign, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string; token_uri?: string };
@@ -47,17 +47,30 @@ async function accessToken(account: ServiceAccount) {
   return cachedToken;
 }
 
-async function generateClip(prompt: string, token: string, project: string, bucket: string, index: number) {
+async function cleanupExpiredVeoClips(mediaDir: string) {
+  const expiry = Date.now() - 24 * 60 * 60 * 1000;
+  try {
+    for (const name of await readdir(mediaDir)) {
+      if (!/^[0-9a-f-]{36}\\.mp4$/i.test(name)) continue;
+      const path = join(mediaDir, name);
+      try {
+        const info = await stat(path);
+        if (info.mtimeMs < expiry) await rm(path, { force: true });
+      } catch { /* ignore files removed by another request */ }
+    }
+  } catch { /* the media folder may not exist yet */ }
+}
+
+async function generateClip(prompt: string, token: string, project: string, index: number) {
   const location = "us-central1";
   const model = "veo-3.1-fast-generate-001";
   const base = `https://${location}-aiplatform.googleapis.com/v1/projects/${encodeURIComponent(project)}/locations/${location}/publishers/google/models/${model}`;
-  const storageUri = `gs://${bucket.replace(/^gs:\/\//, "").replace(/\/$/, "")}/picksy-veo/${Date.now()}-${randomUUID()}/`;
   const start = await fetch(base + ":predictLongRunning", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
     body: JSON.stringify({
       instances: [{ prompt }],
-      parameters: { aspectRatio: "9:16", durationSeconds: 4, sampleCount: 1, resolution: "720p", storageUri }
+      parameters: { aspectRatio: "9:16", durationSeconds: 4, sampleCount: 1, resolution: "720p" }
     })
   });
   const startText = await start.text();
@@ -65,29 +78,28 @@ async function generateClip(prompt: string, token: string, project: string, buck
   const operation = JSON.parse(startText) as { name?: string };
   if (!operation.name) throw new Error("Veo did not return an operation name.");
   const deadline = Date.now() + 15 * 60 * 1000;
-  let gcsUri = "";
+  let encodedVideo = "";
   while (Date.now() < deadline) {
     await new Promise(resolveDelay => setTimeout(resolveDelay, 5000));
     const poll = await fetch("https://" + location + "-aiplatform.googleapis.com/v1/" + operation.name, { headers: { Authorization: "Bearer " + token } });
     const pollText = await poll.text();
     if (!poll.ok) throw new Error(`Veo clip ${index} status check failed (HTTP ${poll.status}): ${pollText.slice(0, 500)}`);
-    const result = JSON.parse(pollText) as { done?: boolean; error?: { message?: string }; response?: { videos?: Array<{ gcsUri?: string; uri?: string }> } };
+    const result = JSON.parse(pollText) as {
+      done?: boolean;
+      error?: { message?: string };
+      response?: { videos?: Array<{ bytesBase64Encoded?: string; mimeType?: string }> };
+    };
     if (result.error) throw new Error("Veo clip " + index + " failed: " + (result.error.message || "unknown model error"));
     if (result.done) {
-      gcsUri = result.response?.videos?.[0]?.gcsUri || result.response?.videos?.[0]?.uri || "";
+      encodedVideo = result.response?.videos?.[0]?.bytesBase64Encoded || "";
       break;
     }
   }
-  if (!gcsUri.startsWith("gs://")) throw new Error("Veo clip " + index + " completed without a downloadable GCS video URI.");
-  const match = gcsUri.match(/^gs:\/\/([^/]+)\/(.+)$/);
-  if (!match) throw new Error("Veo returned an invalid GCS URI.");
-  const download = await fetch(`https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(match[1])}/o/${encodeURIComponent(match[2])}?alt=media`, {
-    headers: { Authorization: "Bearer " + token }
-  });
-  if (!download.ok) throw new Error(`Could not download Veo clip ${index} from Cloud Storage (HTTP ${download.status}). Check bucket permissions.`);
-  const bytes = Buffer.from(await download.arrayBuffer());
+  if (!encodedVideo) throw new Error("Veo clip " + index + " completed without inline video bytes. Confirm the Vertex AI Veo response format and project access.");
+  if (encodedVideo.length > 350 * 1024 * 1024) throw new Error("Veo clip " + index + " exceeds the 250 MB temporary-file limit.");
+  const bytes = Buffer.from(encodedVideo, "base64");
   if (!bytes.length || bytes.length > 250 * 1024 * 1024) throw new Error("Veo clip " + index + " is empty or exceeds 250 MB.");
-  const mediaDir = resolve(process.cwd(), ".picksy-media");
+  const mediaDir = resolve(process.cwd(), ".picksy-media", "veo");
   await mkdir(mediaDir, { recursive: true });
   const mediaId = randomUUID();
   await writeFile(join(mediaDir, mediaId + ".mp4"), bytes);
@@ -119,7 +131,7 @@ export async function generateVeoTestClips(raw: unknown) {
     "Speak this concise American-English voiceover clearly: Try this instead. Find the product link in our bio.",
     "The recommendation is " + product + ". End with a clear spoken CTA: Try this instead. Link in bio. Do not render text, logos, subtitles, or watermarks."
   ].join("\n");
-  const first = await generateClip(problemPrompt, token, project, bucket, 1);
-  const second = await generateClip(solutionPrompt, token, project, bucket, 2);
+  const first = await generateClip(problemPrompt, token, project, 1);
+  const second = await generateClip(solutionPrompt, token, project, 2);
   return { mediaIds: [first, second], model: "veo-3.1-fast-generate-001", durationSeconds: 8, generatedSeconds: 8, audio: true };
 }
