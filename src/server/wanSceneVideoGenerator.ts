@@ -94,7 +94,7 @@ export async function generateWanSceneVideo(raw: unknown) {
     let output: { filename: string; subfolder: string; type: string } | null = null;
     while (Date.now() < deadline) {
       await new Promise(resolveDelay => setTimeout(resolveDelay, 5000));
-      const historyResponse = await fetch(baseUrl + "/history/" + encodeURIComponent(queuedData.prompt_id));
+      const historyResponse = await fetch(baseUrl + "/api/history/" + encodeURIComponent(queuedData.prompt_id));
       if (!historyResponse.ok) continue;
       const history = await historyResponse.json() as Record<string, any>;
       const record = history[queuedData.prompt_id];
@@ -106,7 +106,7 @@ export async function generateWanSceneVideo(raw: unknown) {
     }
     if (!output) throw new Error("Wan 2.2 generation timed out after 90 minutes or produced no MP4/WebM output.");
 
-    const fileUrl = new URL(baseUrl + "/view");
+    const fileUrl = new URL(baseUrl + "/api/view");
     fileUrl.searchParams.set("filename", output.filename);
     fileUrl.searchParams.set("subfolder", output.subfolder);
     fileUrl.searchParams.set("type", output.type);
