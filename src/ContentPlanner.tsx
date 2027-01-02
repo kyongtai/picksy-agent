@@ -12,7 +12,6 @@ const variationStorageKey = "picksy-content-variations";
 type VariationKey = "A" | "B" | "C";
 const variationLabels: Record<VariationKey, string> = { A: "Relatable", B: "Practical", C: "Buying angle" };
 type WanProgressState = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
-type ComfyUiStatus = { status: "checking" | "starting" | "ready" | "stopped" | "error"; url: string; managedByPicksy: boolean; message: string };
 const wanRecoveryKey = "picksy-wan-active-job";
 const wanScenesKey = (productId: string) => "picksy-wan-scenes:" + productId;
 const wanBatchKey = (productId: string) => "picksy-wan-batch:" + productId;
@@ -82,7 +81,7 @@ export default function ContentPlanner({ products }: Props) {
   const [veoError, setVeoError] = useState("");
   const [renderError, setRenderError] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
-  const [sceneImages, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);
+  const [, setSceneImages] = useState<Array<string | null>>([null, null, null, null, null]);
   const [sceneVideoIds, setSceneVideoIds] = useState<Array<string | null>>([null, null, null, null, null]);
   const [generatingWanVideos, setGeneratingWanVideos] = useState(false);
   const [wanBatchId, setWanBatchId] = useState("");
