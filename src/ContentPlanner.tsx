@@ -8,6 +8,7 @@ type Props = { products: ProductCandidate[] };
 
 const storageKey = "picksy-content-plans";
 type WanProgressState = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
+type ComfyUiStatus = { status: "checking" | "starting" | "ready" | "stopped" | "error"; url: string; managedByPicksy: boolean; message: string };
 const wanRecoveryKey = "picksy-wan-active-job";
 const wanScenesKey = (productId: string) => "picksy-wan-scenes:" + productId;
 type WanRecovery = { jobId: string; mode: "batch" | "test"; productId: string; sceneNumber: number; startedAt: string };
@@ -72,6 +73,7 @@ export default function ContentPlanner({ products }: Props) {
   const [wanVideoProgress, setWanVideoProgress] = useState(0);
   const [wanVideoScene, setWanVideoScene] = useState(0);
   const [wanStepProgress, setWanStepProgress] = useState<WanProgressState>({ step: 0, max: 20, percent: 0, status: "idle" });
+  const [comfyUiStatus, setComfyUiStatus] = useState<ComfyUiStatus>({ status: "checking", url: "http://127.0.0.1:8188", managedByPicksy: false, message: "ComfyUI 상태 확인 중" });
   const [wanVideoError, setWanVideoError] = useState("");
   const [wanBatchStatus, setWanBatchStatus] = useState("대기 중");
   const [wanTestVideoUrl, setWanTestVideoUrl] = useState("");
@@ -82,6 +84,21 @@ export default function ContentPlanner({ products }: Props) {
   const [imageGenerationScene, setImageGenerationScene] = useState(0);
   const [conceptOpen, setConceptOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const refreshComfyUi = async () => {
+      try {
+        const response = await fetch("/api/comfyui/status", { cache: "no-store" });
+        const status = await response.json() as ComfyUiStatus;
+        if (active) setComfyUiStatus(status);
+      } catch {
+        if (active) setComfyUiStatus(current => ({ ...current, status: "error", message: "PICKSY 서버에서 ComfyUI 상태를 확인할 수 없습니다." }));
+      }
+    };
+    void refreshComfyUi();
+    const timer = window.setInterval(refreshComfyUi, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     if (!product) { setPlan(null); return; }
