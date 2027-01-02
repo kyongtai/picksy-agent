@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, FileText, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
-import { hardFilterIssues, totalScore } from "./types";\nimport type { ProductCandidate } from "./types";
+import { hardFilterIssues, totalScore } from "./types";
+import type { ProductCandidate } from "./types";
 import YoutubePublisher from "./YouTubePublisher";
 
 type Scene = { time: string; visual: string; narration: string; onScreen: string };
@@ -56,7 +57,7 @@ function starterPlan(product: ProductCandidate): Plan {
 }
 
 export default function ContentPlanner({ products }: Props) {
-  const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted"), [products]);
+  const eligible = useMemo(() => products.filter(p => p.status === "Shortlisted" && hardFilterIssues(p).length === 0).sort((a, b) => totalScore(b.scores) - totalScore(a.scores)), [products]);
   const [productId, setProductId] = useState(eligible[0]?.id ?? "");
   const product = eligible.find(p => p.id === productId) ?? eligible[0];
   const [plans] = useState<Record<string, Plan>>(() => {
