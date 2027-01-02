@@ -86,18 +86,18 @@ export default function ContentPlanner({ products }: Props) {
   const [sceneVideoIds, setSceneVideoIds] = useState<Array<string | null>>([null, null, null, null, null]);
   const [generatingWanVideos, setGeneratingWanVideos] = useState(false);
   const [wanBatchId, setWanBatchId] = useState("");
-  const [wanVideoProgress, setWanVideoProgress] = useState(0);
-  const [wanVideoScene, setWanVideoScene] = useState(0);
+  const [, setWanVideoProgress] = useState(0);
+  const [, setWanVideoScene] = useState(0);
   const [wanStepProgress, setWanStepProgress] = useState<WanProgressState>({ step: 0, max: 20, percent: 0, status: "idle" });
-  const [comfyUiStatus, setComfyUiStatus] = useState<ComfyUiStatus>({ status: "checking", url: "http://127.0.0.1:8188", managedByPicksy: false, message: "ComfyUI 상태 확인 중" });
-  const [wanVideoError, setWanVideoError] = useState("");
-  const [wanBatchStatus, setWanBatchStatus] = useState("대기 중");
-  const [wanTestVideoUrl, setWanTestVideoUrl] = useState("");
+
+  const [, setWanVideoError] = useState("");
+  const [, setWanBatchStatus] = useState("대기 중");
+  const [, setWanTestVideoUrl] = useState("");
   const [generatingWanTest, setGeneratingWanTest] = useState(false);
   const [generatingImages, setGeneratingImages] = useState(false);
-  const [imageGenerationError, setImageGenerationError] = useState("");
-  const [imageGenerationProgress, setImageGenerationProgress] = useState(0);
-  const [imageGenerationScene, setImageGenerationScene] = useState(0);
+  const [, setImageGenerationError] = useState("");
+  const [, setImageGenerationProgress] = useState(0);
+  const [, setImageGenerationScene] = useState(0);
   const [conceptOpen, setConceptOpen] = useState(false);
   const [storyboardOpen, setStoryboardOpen] = useState(false);
 
