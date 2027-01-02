@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, FileText, WandSparkles, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
+import { Check, Copy, FileText, LoaderCircle, Sparkles, Clapperboard, Download } from "lucide-react";
 import type { ProductCandidate } from "./types";
 import YoutubePublisher from "./YouTubePublisher";
 
