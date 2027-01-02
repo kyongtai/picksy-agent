@@ -76,18 +76,35 @@ final class StudioController: ObservableObject {
 
     func updateAndStart() {
         let command = """
-        echo '[1/5] 기존 PICKSY 서버 종료'
+        echo '[0/7] Node.js 및 npm 실행 경로 확인'
+        # GUI 앱은 터미널과 PATH가 달라 Homebrew/nvm/Volta/fnm의 npm을 찾지 못할 수 있음
+        PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$HOME/.local/share/mise/shims:$PATH"
+        for candidate in "$HOME"/.nvm/versions/node/*/bin "$HOME"/.fnm/node-versions/*/installation/bin; do
+          if [ -x "$candidate/npm" ]; then PATH="$candidate:$PATH"; fi
+        done
+        export PATH
+        NPM_BIN=$(command -v npm || true)
+        NODE_BIN=$(command -v node || true)
+        if [ -z "$NPM_BIN" ] || [ -z "$NODE_BIN" ]; then
+          echo 'Node.js/npm을 찾지 못했습니다.'
+          echo '확인한 경로: /opt/homebrew/bin, /usr/local/bin, ~/.nvm, ~/.fnm, ~/.volta'
+          echo 'Node.js LTS 설치 후 PICKSY Client를 다시 실행해 주세요.'
+          exit 1
+        fi
+        echo "Node: $NODE_BIN"
+        echo "npm:  $NPM_BIN"
+        echo '[1/7] 기존 PICKSY 서버 종료'
         PIDS=$(lsof -tiTCP:5173 -sTCP:LISTEN || true)
         if [ -n "$PIDS" ]; then kill $PIDS; sleep 2; fi
-        echo '[2/5] GitHub 최신 코드 받기'
-        git pull --ff-only || exit 1
-        echo '[3/5] 필요한 패키지 설치 및 확인'
-        npm install --no-audit --no-fund || exit 1
-        echo '[4/5] 빌드 검사'
-        npm run build || exit 1
-        echo '[5/5] 서버 실행'
+        echo '[2/7] GitHub main 최신 코드 받기'
+        git pull --ff-only origin main || exit 1
+        echo '[3/7] 필요한 패키지 설치 및 확인'
+        "$NPM_BIN" install --no-audit --no-fund || exit 1
+        echo '[4/7] 빌드 검사'
+        "$NPM_BIN" run build || exit 1
+        echo '[5/7] 서버 실행'
         mkdir -p logs
-        (nohup npm run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
+        (nohup "$NPM_BIN" run dev -- --host 127.0.0.1 --port 5173 --strictPort >> logs/client-server.log 2>&1 < /dev/null &)
         echo 'PICKSY 서버 준비 확인 중…'
         READY=0
         for i in {1..90}; do
