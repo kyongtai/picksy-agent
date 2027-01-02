@@ -148,42 +148,76 @@ async function analyzeWithOpenRouter(
   apiKey: string
 ) {
   if (!apiKey) throw new Error("OPENROUTER_API_KEY is missing; fallback analysis is unavailable.");
-  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-      "HTTP-Referer": "http://localhost:5173",
-      "X-Title": "PICKSY Studio"
-    },
-    body: JSON.stringify({
-      model: "google/gemma-4-26b-a4b-it:free",
-      messages: [
-        { role: "system", content: system + "\\nReturn one valid JSON object only." },
-        { role: "user", content: JSON.stringify(input) }
-      ],
-      temperature: 0,
-      max_tokens: 8192,
-      response_format: { type: "json_object" }
-    }),
-    signal: AbortSignal.timeout(90000)
-  });
-  const raw = await response.text();
-  if (!response.ok) throw new Error("OpenRouter fallback failed (HTTP " + response.status + "): " + raw.slice(0, 700));
-  let payload: { choices?: Array<{ message?: { content?: string | Array<{ text?: string }> }; finish_reason?: string }> };
-  try { payload = JSON.parse(raw) as typeof payload; }
-  catch { throw new Error("OpenRouter returned an invalid response envelope."); }
-  const content = payload.choices?.[0]?.message?.content;
-  const output = (typeof content === "string" ? content : Array.isArray(content) ? content.map(part => part.text || "").join("") : "").trim();
-  const unfenced = output.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-  const first = unfenced.indexOf("{");
-  const last = unfenced.lastIndexOf("}");
-  if (first < 0 || last <= first) throw new Error("OpenRouter fallback did not return a complete JSON object.");
-  let parsed: { products?: Array<Record<string, unknown>> };
-  try { parsed = JSON.parse(unfenced.slice(first, last + 1)) as typeof parsed; }
-  catch { throw new Error("OpenRouter fallback returned malformed product-analysis JSON."); }
-  if (!Array.isArray(parsed.products)) throw new Error("OpenRouter fallback JSON is missing the products array.");
-  return parsed;
+
+  // Try several free endpoints, then OpenRouter's automatic free-model router.
+  const models = [
+    "google/gemma-4-26b-a4b-it:free",
+    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3-super-120b-a12b:free",
+    "openrouter/free"
+  ];
+  const failures: string[] = [];
+
+  for (const model of models) {
+    try {
+      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + apiKey,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "http://localhost:5173",
+          "X-Title": "PICKSY Studio"
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: system + "\nReturn one valid JSON object only. Do not use Markdown fences or explanatory text." },
+            { role: "user", content: JSON.stringify(input) }
+          ],
+          temperature: 0,
+          max_tokens: 8192
+        }),
+        signal: AbortSignal.timeout(90000)
+      });
+      const raw = await response.text();
+      if (!response.ok) {
+        failures.push(model + " HTTP " + response.status + ": " + raw.slice(0, 220));
+        console.warn("[PICKSY][Discovery] OpenRouter model unavailable; trying next:", model, response.status);
+        continue;
+      }
+
+      let payload: { choices?: Array<{ message?: { content?: string | Array<{ text?: string }> }; finish_reason?: string }> };
+      try { payload = JSON.parse(raw) as typeof payload; }
+      catch {
+        failures.push(model + ": invalid response envelope");
+        continue;
+      }
+      const content = payload.choices?.[0]?.message?.content;
+      const output = (typeof content === "string" ? content : Array.isArray(content) ? content.map(part => part.text || "").join("") : "").trim();
+      const unfenced = output.replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "").trim();
+      const first = unfenced.indexOf("{");
+      const last = unfenced.lastIndexOf("}");
+      if (first < 0 || last <= first) {
+        failures.push(model + ": no complete JSON object");
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(unfenced.slice(first, last + 1)) as { products?: Array<Record<string, unknown>> };
+        if (!Array.isArray(parsed.products)) {
+          failures.push(model + ": products array missing");
+          continue;
+        }
+        console.info("[PICKSY][Discovery] Analysis completed with OpenRouter model:", model);
+        return { ...parsed, _analysisModel: model };
+      } catch {
+        failures.push(model + ": malformed product-analysis JSON");
+      }
+    } catch (error) {
+      failures.push(model + ": " + (error instanceof Error ? error.message : "request failed"));
+    }
+  }
+
+  throw new Error("All OpenRouter fallback models failed: " + failures.join(" | ").slice(0, 1400));
 }
 
 export async function discoverProducts(
@@ -265,7 +299,7 @@ export async function discoverProducts(
     try {
       parsed = await analyzeWithOpenRouter(system, { category, products: sourceProducts }, openRouterKey);
       analysisProvider = "OpenRouter fallback";
-      analysisModel = "google/gemma-4-26b-a4b-it:free";
+      analysisModel = String(parsed._analysisModel || "OpenRouter free-model fallback");
     } catch (fallbackError) {
       const fallbackReason = fallbackError instanceof Error ? fallbackError.message : "Unknown fallback error.";
       throw new Error("Google analysis failed (" + reason.slice(0, 250) + "). OpenRouter fallback also failed (" + fallbackReason.slice(0, 350) + ").");
