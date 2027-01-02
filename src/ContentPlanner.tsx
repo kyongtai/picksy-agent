@@ -9,6 +9,7 @@ type Props = { products: ProductCandidate[] };
 const storageKey = "picksy-content-plans";
 type WanProgressState = { step: number; max: number; percent: number; status: string; node?: string; error?: string };
 const wanRecoveryKey = "picksy-wan-active-job";
+const wanScenesKey = (productId: string) => "picksy-wan-scenes:" + productId;
 type WanRecovery = { jobId: string; mode: "batch" | "test"; productId: string; sceneNumber: number; startedAt: string };
 async function requestWanSceneVideo(payload: Record<string, unknown>, onProgress: (progress: WanProgressState) => void, recovery: Omit<WanRecovery, "jobId" | "startedAt">) {
   const jobId = crypto.randomUUID();
@@ -92,7 +93,10 @@ export default function ContentPlanner({ products }: Props) {
     setRenderError("");
     setVideoUrl("");
     setSceneImages([null, null, null, null, null]);
-    setSceneVideoIds([null, null, null, null, null]);
+    try {
+      const restored = JSON.parse(localStorage.getItem(wanScenesKey(product.id)) || "null") as Array<string | null> | null;
+      setSceneVideoIds(Array.isArray(restored) && restored.length === 5 ? restored : [null, null, null, null, null]);
+    } catch { setSceneVideoIds([null, null, null, null, null]); }
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
     setWanTestVideoUrl("");
@@ -119,11 +123,15 @@ export default function ContentPlanner({ products }: Props) {
         if (progress.status === "completed" && progress.mediaId) {
           stopped = true;
           if (recovery!.mode === "batch") {
-            setSceneVideoIds(current => {
-              const next = [...current];
-              next[(progress.sceneNumber || recovery!.sceneNumber) - 1] = progress.mediaId!;
-              return next;
-            });
+            const restoredScenes = (() => {
+              try {
+                const value = JSON.parse(localStorage.getItem(wanScenesKey(recovery!.productId)) || "null");
+                return Array.isArray(value) && value.length === 5 ? value as Array<string | null> : [null, null, null, null, null];
+              } catch { return [null, null, null, null, null]; }
+            })();
+            restoredScenes[(progress.sceneNumber || recovery!.sceneNumber) - 1] = progress.mediaId;
+            localStorage.setItem(wanScenesKey(recovery!.productId), JSON.stringify(restoredScenes));
+            setSceneVideoIds(restoredScenes);
             setWanVideoProgress(current => Math.max(current, progress.sceneNumber || recovery!.sceneNumber));
           } else {
             setWanTestVideoUrl("/api/wan-scene-video/" + encodeURIComponent(progress.mediaId));
@@ -160,6 +168,7 @@ export default function ContentPlanner({ products }: Props) {
     setRenderError("");
     setSceneImages([null, null, null, null, null]);
     setSceneVideoIds([null, null, null, null, null]);
+    if (product) localStorage.removeItem(wanScenesKey(product.id));
     setImageGenerationProgress(0);
     setWanVideoProgress(0);
     setImageGenerationError("");
@@ -184,6 +193,7 @@ export default function ContentPlanner({ products }: Props) {
       setVideoUrl("");
       setSceneImages([null, null, null, null, null]);
       setSceneVideoIds([null, null, null, null, null]);
+      localStorage.removeItem(wanScenesKey(product.id));
       setImageGenerationProgress(0);
       setWanVideoProgress(0);
       setImageGenerationError("");
@@ -309,6 +319,7 @@ export default function ContentPlanner({ products }: Props) {
         if (!response.ok || !data.mediaId) throw new Error(`Scene ${i + 1}: ${data.detail || data.error || "Video generation failed."}`);
         localStorage.removeItem(wanRecoveryKey);
         generated[i] = data.mediaId;
+        localStorage.setItem(wanScenesKey(product.id), JSON.stringify(generated));
         setSceneVideoIds([...generated]);
         setWanVideoProgress(i + 1);
       }
