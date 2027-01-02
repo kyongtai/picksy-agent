@@ -40,15 +40,16 @@ PICKSY must not fabricate hands-on product experience, product features, prices,
 
 The Production page can generate five scene clips sequentially through a local ComfyUI server. The existing Draw Things still-image generator remains available.
 
-Before using the Wan button:
+PICKSY now manages the local ComfyUI process automatically when its local development server starts:
 
-1. Start ComfyUI locally at `http://127.0.0.1:8188`.
+1. Confirm ComfyUI is installed at `~/WanStudio/ComfyUI` with its `.venv` Python environment and the Wan 2.2 models already installed.
 2. In ComfyUI, load the tested Wan 2.2 TI2V-5B workflow and export it in **API format** (not the normal UI workflow format).
 3. Save the exported JSON as `~/WanStudio/ComfyUI/wan22_api_workflow.json`.
-4. The supplied workflow uses positive prompt node `6` and video-size node `55`; PICKSY is configured with those defaults. The app replaces the positive prompt and sets portrait output to 480 × 832 pixels, 49 frames (about 2 seconds at 24 fps).
-5. The only required local setting is the workflow file path if you save it elsewhere: `WAN_COMFYUI_WORKFLOW=/absolute/path/to/wan22_api_workflow.json`. The default is `~/WanStudio/ComfyUI/wan22_api_workflow.json`. ComfyUI defaults to `http://127.0.0.1:8188`. Do not commit local settings or generated media.
+4. Start PICKSY. It checks `http://127.0.0.1:8188`, reuses an existing ComfyUI server if one is already running, or starts ComfyUI itself. The Production page shows the connection state and only enables Wan generation after ComfyUI is ready.
+5. When PICKSY's local server shuts down, it stops only the ComfyUI process that PICKSY started. A ComfyUI process that was already running before PICKSY started is left untouched.
+6. Optional local settings: `PICKSY_COMFYUI_DIR=/absolute/path/to/ComfyUI` if the installation is elsewhere, and `WAN_COMFYUI_WORKFLOW=/absolute/path/to/wan22_api_workflow.json` if the workflow is elsewhere. The default ComfyUI URL is `http://127.0.0.1:8188`. Do not commit local settings or generated media.
 
-The service submits one scene at a time, polls ComfyUI history, and stores the resulting local clips under `.picksy-media/`. The Render MP4 action uses those clips when all five are available. Generated clips are local working files and must not be committed.
+PICKSY does not bundle the ComfyUI application, Python environment, or large model weights; it manages the existing local installation. The service submits one scene at a time, polls ComfyUI history, and stores resulting clips under `.picksy-media/`. The MP4 renderer uses every saved Wan clip in its matching scene and falls back to a still image only for scenes without a saved clip.
 
 **Important:** the API workflow JSON and prompt node ID are specific to the workflow exported from the user's ComfyUI instance. Do not guess the node ID. The first end-to-end test should generate only one scene before attempting all five.
 
