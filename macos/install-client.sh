@@ -5,18 +5,22 @@ ROOT="$HOME/picksy-agent"
 APP="$HOME/Applications/PICKSY Studio Client.app"
 mkdir -p "$ROOT/macos" "$HOME/Applications"
 
-# Apply mode runs independently after the update command has had time to finish.
-# This prevents the installer from terminating the Client that launched it
-# while that Client is still responsible for starting Vite.
+# Apply mode runs independently after the update command has started Vite
+# and confirmed that the server is healthy.
 if [[ "${1:-}" == "--apply" ]]; then
   TMP_BIN="${2:?Missing compiled Client binary}"
   trap 'rm -f "$TMP_BIN"' EXIT
-  sleep 12
   osascript -e 'tell application "PICKSY Studio Client" to quit' >/dev/null 2>&1 || true
   for i in {1..15}; do
     if ! pgrep -x "PICKSYStudioClient" >/dev/null 2>&1; then break; fi
     sleep 1
   done
+
+  # Do not replace the executable while the old Client is still running.
+  if pgrep -x "PICKSYStudioClient" >/dev/null 2>&1; then
+    echo "기존 Client가 종료되지 않아 설치를 중단했습니다."
+    exit 1
+  fi
 
   mkdir -p "$APP/Contents/MacOS"
   install -m 755 "$TMP_BIN" "$APP/Contents/MacOS/PICKSYStudioClient"
@@ -55,8 +59,8 @@ swiftc -parse-as-library -O -framework SwiftUI -framework AppKit \
   -o "$TMP_BIN"
 
 # Keep the compiled binary after this process exits; the detached apply process
-# owns it and performs the replacement only after the update flow can finish.
+# owns it and replaces the Client only after Vite has already been confirmed healthy.
 trap - EXIT
 nohup /bin/bash "$ROOT/macos/install-client.sh" --apply "$TMP_BIN" \
   >> "$ROOT/logs/client-installer.log" 2>&1 < /dev/null &
-echo "새 Client 설치를 별도 작업으로 예약했습니다. PICKSY 서버 실행을 계속합니다."
+echo "새 Client 설치를 별도 백그라운드 작업으로 예약했습니다. PICKSY 서버 실행을 계속합니다."
